@@ -63,7 +63,7 @@ async function leerListado(url, { personajes = false } = {}) {
   const win = ventanaVigilada({
     width: 1200, height: 900, show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: true, sitio: 'ffn' });
   try {
     await cargarPagina(win, url);
     await dormir(3000);

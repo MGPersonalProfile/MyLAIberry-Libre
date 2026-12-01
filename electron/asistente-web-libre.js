@@ -23,63 +23,213 @@ const VEDADOS = [
 const vedado = host => VEDADOS.some(d => host === d || host.endsWith('.' + d));
 const sharePublico = u => u.protocol === 'https:' && ['chatgpt.com', 'chat.openai.com'].includes(u.hostname)
   && /^\/share\/[a-z0-9-]+\/?$/i.test(u.pathname);
+const esHostSharePublico = host => ['chatgpt.com', 'chat.openai.com'].includes(String(host || '').toLowerCase());
 
 const estaticoDeShare = u => u.protocol === 'https:' && ['chatgpt.com', 'chat.openai.com'].includes(u.hostname)
   && u.pathname.startsWith('/cdn/assets/');
 const NOMBRES_DE_CASA = /(^localhost$|\.localhost$|\.local$|\.lan$|\.home$|\.internal$|\.ts\.net$)/i;
 
-function parsearIpv4MapeadaHex(v6) {
-  const match = v6.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
-  if (!match) return null;
-  const w = parseInt(match[1], 16);
-  const z = parseInt(match[2], 16);
-  return `${(w >> 8) & 0xff}.${w & 0xff}.${(z >> 8) & 0xff}.${z & 0xff}`;
-}
+const { ipPrivada } = require('./ip-publica.js');
 
-function ipPrivada(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  const v6 = ip.toLowerCase();
-  const hexIpv4 = parsearIpv4MapeadaHex(v6);
-  if (hexIpv4) return ipPrivada(hexIpv4);
-  return v6 === '::' || v6 === '::1' || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || (v6.startsWith('::ffff:') && ipPrivada(v6.slice(7)));
-}
-
-function comprobarForma(direccion, { subrecurso = false } = {}) {
+function comprobarForma(direccion, { subrecurso = false, permitirVedados = false } = {}) {
   let u;
   try { u = new URL(direccion); } catch { throw Object.assign(new Error('Esa dirección no es una URL válida.'), { delUsuario: true }); }
   const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password) throw new Error('Sólo se abren páginas http(s) sin credenciales en la dirección.');
   if (NOMBRES_DE_CASA.test(host) || (net.isIP(host) && ipPrivada(host))) throw new Error('Las direcciones de la red de casa no se abren desde el asistente.');
-  if (vedado(host) && !sharePublico(u) && !(subrecurso && estaticoDeShare(u))) throw new Error(`${host} es una página de cuentas: el asistente no la abre. Si hace falta, ábrela tú.`);
+  if (!permitirVedados && vedado(host) && !sharePublico(u) && !(subrecurso && estaticoDeShare(u))) throw new Error(`${host} es una página de cuentas: el asistente no la abre. Si hace falta, ábrela tú.`);
   return u;
 }
 
-async function comprobarDestino(direccion, resolver = (h) => dns.lookup(h, { all: true }), opciones = {}) {
+function normalizarIpsAutorizadas(crudas, host) {
+  const lista = (Array.isArray(crudas) ? crudas : []).map(r => {
+    const address = typeof r === 'string' ? r : String(r?.address || '');
+    const family = (typeof r === 'object' && (r?.family === 4 || r?.family === 6)) ? r.family : net.isIP(address);
+    return { address, family };
+  });
+  if (!lista.length || lista.some(r => !r.family)) throw new Error(`No se encuentra ${host}.`);
+  if (lista.some(r => ipPrivada(r.address))) throw new Error('Esa dirección apunta a la red de casa: no se abre.');
+  return Object.freeze(lista.map(r => Object.freeze(r)));
+}
+
+async function resolverDestinoPublico(direccion, resolver = (h) => dns.lookup(h, { all: true }), opciones = {}) {
   const u = comprobarForma(direccion, opciones);
   const host = u.hostname.replace(/^\[|\]$/g, '');
-  if (!net.isIP(host)) {
-    const ips = await resolver(host).catch(() => { throw new Error(`No se encuentra ${host}.`); });
-    if (ips.some(r => ipPrivada(r.address))) throw new Error('Esa dirección apunta a la red de casa: no se abre.');
+  let ips;
+  if (net.isIP(host)) {
+    if (ipPrivada(host)) throw new Error('Las direcciones de la red de casa no se abren desde el asistente.');
+    ips = Object.freeze([Object.freeze({ address: host, family: net.isIP(host) })]);
+  } else {
+    const crudas = await resolver(host).catch(() => { throw new Error(`No se encuentra ${host}.`); });
+    ips = normalizarIpsAutorizadas(crudas, host);
   }
-  return u;
+  Object.defineProperty(u, 'ipsAutorizadas', { value: ips, enumerable: false, configurable: true });
+  return { url: u, host, ips };
+}
+
+async function comprobarDestino(direccion, resolver = (h) => dns.lookup(h, { all: true }), opciones = {}) {
+  return (await resolverDestinoPublico(direccion, resolver, opciones)).url;
 }
 
 const vigiladas = new Map();
 const filtrosInstalados = new WeakSet();
+const cabecerasConCsp = new WeakSet();
+const filtrosCabeceras = new WeakSet();
+const proxyPorSesion = new WeakMap();
+const sesionesConProxyExigido = new WeakSet();
+const sesionesConProxyListo = new WeakSet();
+const sesionesEstrictas = new WeakSet();
+const sesionesPruebaLocal = new WeakSet();
+const permitidosLocales = new Set();
 let resolverSinVentana;
 const VIGILADA_TRAS_CERRAR = 60000;
-function vigilarRed(win, resolver) {
-  const wc = win.webContents;
+
+function marcarCabecerasConCsp(ses) {
+  if (ses) cabecerasConCsp.add(ses);
+}
+
+const generacionEstado = new WeakMap();
+
+function invalidarEstadoProxy(ses) {
+  if (!ses) return;
+  generacionEstado.set(ses, (generacionEstado.get(ses) || 0) + 1);
+  sesionesConProxyListo.delete(ses);
+  proxyPorSesion.delete(ses);
+}
+
+function proxySigueVigente(ses, generacion) {
+  if ((generacionEstado.get(ses) || 0) !== generacion) return false;
+  if (!sesionesConProxyExigido.has(ses)) return true;
+  if (!('setProxy' in ses) || typeof ses.setProxy !== 'function') return !(sesionesEstrictas.has(ses) || process.versions.electron);
+  return sesionesConProxyListo.has(ses);
+}
+
+function marcarPruebaLocal(win) {
+  const id = win?.webContents?.id;
+  const ses = win?.webContents?.session;
+  if (ses && sesionesConProxyExigido.has(ses)) return;
+  if (id !== undefined) permitidosLocales.add(id);
+  if (ses) sesionesPruebaLocal.add(ses);
+  win?.on?.('closed', () => {
+    setTimeout(() => {
+      if (id !== undefined) permitidosLocales.delete(id);
+      if (ses) sesionesPruebaLocal.delete(ses);
+    }, VIGILADA_TRAS_CERRAR).unref?.();
+  });
+}
+
+function evaluarRespuestaDeRed(d, ses = null) {
+  const sinVentana = d.webContentsId === undefined || d.webContentsId === null;
+  if (!sinVentana && !vigiladas.has(d.webContentsId)) return {};
+  if (ses && sesionesConProxyListo.has(ses)) return {};
+  const exigeProxy = Boolean(ses && sesionesConProxyExigido.has(ses));
+  if (!exigeProxy && ses && sesionesPruebaLocal.has(ses)) return {};
+  if (!exigeProxy && !sinVentana && permitidosLocales.has(d.webContentsId)) return {};
+  const ip = d.ip ? String(d.ip).replace(/^\[|\]$/g, '') : '';
+  if (ip && ipPrivada(ip)) return { cancel: true };
+  if (!ip && !d.fromCache && /^https?:/i.test(String(d.url || ''))) return { cancel: true };
+  return {};
+}
+
+async function exigirProxyDeVentana(win) {
+  const ses = win?.webContents?.session;
+  const estricto = Boolean(process.versions.electron) || (ses && sesionesEstrictas.has(ses));
+  if (!ses || !('setProxy' in ses) || typeof ses.setProxy !== 'function') {
+    if (estricto) throw new Error('El transporte protegido contra rebote DNS no está disponible: navegación bloqueada.');
+    return;
+  }
+  if (!sesionesConProxyExigido.has(ses) && (sesionesPruebaLocal.has(ses) || permitidosLocales.has(win?.webContents?.id))) return;
+  const promesa = proxyPorSesion.get(ses);
+  if (!promesa) throw new Error('El transporte protegido contra rebote DNS no está inicializado: navegación bloqueada.');
+  const res = await promesa;
+  if (!res?.ok || !sesionesConProxyListo.has(ses)) {
+    throw new Error('El transporte protegido contra rebote DNS no está activo: navegación bloqueada.');
+  }
+}
+
+function esSesionPorDefecto(ses) {
+  try { return ses === require('electron').session?.defaultSession; } catch { return false; }
+}
+
+function bypassParaSesion() {
+  return '<-loopback>';
+}
+
+function configurarWebRTC(wc, exigir) {
+  if (typeof wc.setWebRTCIPHandlingPolicy !== 'function') {
+    if (exigir) throw new Error('No se puede confinar WebRTC: falta setWebRTCIPHandlingPolicy.');
+    return;
+  }
+  if (exigir && typeof wc.getWebRTCIPHandlingPolicy !== 'function') {
+    throw new Error('No se puede verificar el confinamiento WebRTC: falta getWebRTCIPHandlingPolicy.');
+  }
+  wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+  if (typeof wc.getWebRTCIPHandlingPolicy === 'function' && wc.getWebRTCIPHandlingPolicy() !== 'disable_non_proxied_udp') {
+    throw new Error('La política WebRTC no quedó fijada a disable_non_proxied_udp.');
+  }
+}
+
+function asegurarProxyEnSesion(ses, resolver) {
+  if (!('setProxy' in ses) || typeof ses.setProxy !== 'function') return null;
+
+  if (proxyPorSesion.has(ses)) return proxyPorSesion.get(ses);
+  const porDefecto = esSesionPorDefecto(ses);
+  const { aplicarProxyPublico } = require('./proxy-publico.js');
+  let promesa;
+  promesa = aplicarProxyPublico(ses, {
+    permitirVedados: porDefecto,
+    bypass: bypassParaSesion(porDefecto),
+    respetarProxySistema: porDefecto,
+    ...(resolver && !porDefecto ? { resolver } : {})
+  }).then((res) => {
+    if (res?.ok && proxyPorSesion.get(ses) === promesa) sesionesConProxyListo.add(ses);
+    return res;
+  }, (err) => {
+    if (proxyPorSesion.get(ses) === promesa) invalidarEstadoProxy(ses);
+    throw err;
+  });
+  promesa.catch(() => {});
+  proxyPorSesion.set(ses, promesa);
+  return promesa;
+}
+
+function esperarProxyEnPeticion(ses) {
+  if (!sesionesConProxyExigido.has(ses)) return Promise.resolve();
+  if (sesionesConProxyListo.has(ses)) return Promise.resolve();
+  const tieneSetProxy = 'setProxy' in ses && typeof ses.setProxy === 'function';
+  if (!tieneSetProxy) {
+    return (sesionesEstrictas.has(ses) || process.versions.electron)
+      ? Promise.reject(new Error('Sin setProxy para aislar la sesión'))
+      : Promise.resolve();
+  }
+  const promesa = proxyPorSesion.get(ses);
+  if (!promesa) return Promise.reject(new Error('Sin proxy protegido'));
+  return promesa.then((res) => { if (!res?.ok || !sesionesConProxyListo.has(ses)) throw new Error('Sin proxy protegido'); });
+}
+
+function vigilarRed(win, resolver, { conProxy = true, exigirInfraestructura = Boolean(process.versions.electron) } = {}) {
+  const wc = win?.webContents;
   const ses = wc?.session;
-  if (!ses?.webRequest || wc.id === undefined) return;
+  if (!ses?.webRequest || wc?.id === undefined) {
+    if (exigirInfraestructura) throw new Error('La ventana vigilada carece de webRequest o identificador de sesión.');
+    return;
+  }
+  if (exigirInfraestructura) sesionesEstrictas.add(ses);
+  configurarWebRTC(wc, exigirInfraestructura);
   vigiladas.set(wc.id, resolver);
   resolverSinVentana = resolver;
-
-  win.on?.('closed', () => { setTimeout(() => vigiladas.delete(wc.id), VIGILADA_TRAS_CERRAR).unref?.(); });
+  win.on?.('closed', () => {
+    setTimeout(() => { vigiladas.delete(wc.id); permitidosLocales.delete(wc.id); }, VIGILADA_TRAS_CERRAR).unref?.();
+  });
+  if (conProxy) {
+    sesionesConProxyExigido.add(ses);
+    sesionesPruebaLocal.delete(ses);
+    asegurarProxyEnSesion(ses, resolver);
+  }
+  if (!cabecerasConCsp.has(ses) && !filtrosCabeceras.has(ses) && typeof ses.webRequest.onHeadersReceived === 'function') {
+    filtrosCabeceras.add(ses);
+    ses.webRequest.onHeadersReceived((d, responder) => responder(evaluarRespuestaDeRed(d, ses)));
+  }
   if (filtrosInstalados.has(ses)) return;
   filtrosInstalados.add(ses);
   const patronesRed = ['http', 'https', 'ws', 'wss', 'file'].map(p => `${p}://${'*'}/${'*'}`);
@@ -88,8 +238,11 @@ function vigilarRed(win, resolver) {
     if (!sinVentana && !vigiladas.has(d.webContentsId)) return responder({});
     const r = sinVentana ? resolverSinVentana : vigiladas.get(d.webContentsId);
     const subrecurso = sinVentana || (d.resourceType !== 'mainFrame' && d.resourceType !== 'subFrame');
-    comprobarDestino(d.url, r || undefined, { subrecurso })
-      .then(() => responder({}), () => responder({ cancel: true }));
+    const generacion = generacionEstado.get(ses) || 0;
+
+    esperarProxyEnPeticion(ses)
+      .then(() => comprobarDestino(d.url, r || undefined, { subrecurso }))
+      .then(() => responder(proxySigueVigente(ses, generacion) ? {} : { cancel: true }), () => responder({ cancel: true }));
   });
 }
 
@@ -124,6 +277,7 @@ async function lecturaDeReto(w) {
 
 function crearWebLibre({ signal, progreso = () => {}, maxPaginas = MAX_PAGINAS, crearVentana = ventanaReal, resolver,
   esperaReto = ESPERA_RETO, esperaRetoVisible = ESPERA_RETO_VISIBLE, paso = 1000, retos = null, mostrarVentana = true,
+  permitirIpLocalEnPrueba = false,
   capturar = (w) => require('./asistente-captura.js').guardarCaptura(w) } = {}) {
   let win = null, paginas = 0;
   const aparcados = new Set();
@@ -143,7 +297,12 @@ function crearWebLibre({ signal, progreso = () => {}, maxPaginas = MAX_PAGINAS, 
     win.webContents.on('will-navigate', vigilar);
     win.webContents.on('will-redirect', vigilar);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    vigilarRed(win, resolver);
+    if (permitirIpLocalEnPrueba) {
+      vigilarRed(win, resolver, { conProxy: false });
+      marcarPruebaLocal(win);
+    } else {
+      vigilarRed(win, resolver);
+    }
     return win;
   }
 
@@ -152,6 +311,7 @@ function crearWebLibre({ signal, progreso = () => {}, maxPaginas = MAX_PAGINAS, 
     if (paginas >= maxPaginas) throw new Error(`Como mucho ${maxPaginas} páginas por respuesta.`);
     const u = await comprobarDestino(direccion, resolver);
     const w = ventana();
+    await exigirProxyDeVentana(w);
     paginas++;
     progreso({ paginas, maxPaginas, url: u.toString(), estado: 'cargando' });
     let reloj;
@@ -279,4 +439,4 @@ const MOTORES = [
 
 const deCasa = host => NOMBRES_DE_CASA.test(host) || (net.isIP(host) && ipPrivada(host));
 
-module.exports = { vigilarRed, crearWebLibre, paginaSiguiente, indiceDeCapitulos, LECTOR, comprobarForma, comprobarDestino, ipPrivada, vedado, deCasa, VEDADOS, MAX_PAGINAS };
+module.exports = { vigilarRed, evaluarRespuestaDeRed, marcarCabecerasConCsp, invalidarEstadoProxy, exigirProxyDeVentana, bypassParaSesion, esHostSharePublico, resolverDestinoPublico, crearWebLibre, paginaSiguiente, indiceDeCapitulos, LECTOR, comprobarForma, comprobarDestino, ipPrivada, vedado, deCasa, VEDADOS, MAX_PAGINAS };

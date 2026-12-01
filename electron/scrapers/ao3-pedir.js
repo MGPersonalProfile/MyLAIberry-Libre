@@ -26,7 +26,7 @@ async function pedirHTMLConNavegador(url, msEspera = 6000) {
   const win = ventanaVigilada({
     width: 1280, height: 900, show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: true, sitio: 'ao3' });
   try {
     await cargarPagina(win, url);
 

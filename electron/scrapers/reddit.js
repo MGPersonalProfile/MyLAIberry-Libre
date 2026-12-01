@@ -125,7 +125,7 @@ function elegirHilos(hilos) {
 async function recomendaciones({ consulta, subreddit }) {
   if (!String(consulta || '').trim()) return [];
   const win = ventanaVigilada({ width: 1200, height: 900, show: false,
-    webPreferences: { nodeIntegration: false, contextIsolation: true } });
+    webPreferences: { nodeIntegration: false, contextIsolation: true } }, { conSesion: true, sitio: 'reddit' });
   try {
     let hilos, porRss = false, busquedaGlobal = false;
     try {

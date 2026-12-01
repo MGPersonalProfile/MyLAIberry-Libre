@@ -9,7 +9,9 @@ const SOLO_EN_EL_PC = new Set([
   'restaurar-copia', 'listar-recuperables', 'recuperar-obra', 'recuperar-cambios-obra', 'recuperar-trabajos', 'abrir-biblioteca-existente', 'reiniciar-app',
   'abrir-en-navegador', 'iniciar-sesion-sitio', 'iniciar-sesion-web', 'mostrar-fichero', 'marcador-navegador',
 
-  'lan-apagar', 'lan-nuevo-codigo', 'instalar-actualizacion'
+  'lan-apagar', 'lan-nuevo-codigo', 'instalar-actualizacion',
+
+  'estado-migracion-interfaz', 'reintentar-migracion-interfaz'
 ]);
 
 const CON_CODIGO_OBLIGATORIO = new Set(['asistente-retos-pendientes', 'asistente-reto-reanudar', 'asistente-reto-cancelar',

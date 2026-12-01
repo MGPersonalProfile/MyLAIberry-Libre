@@ -1,4 +1,4 @@
-const { ventanaVigilada } = require('./ventana-aislada.js');
+const { ventanaVigilada, necesitaSesionDeCuentas } = require('./ventana-aislada.js');
 const { GENERO, completaDeEtiquetas } = require('../etiquetas.js');
 const universal = require('./universal');
 const { esPaginaDeComic, comprobarObraNoEsComic, cuentaDeComics } = require('./universal-comic.js');
@@ -249,7 +249,7 @@ async function scrape(url, onProgress) {
   const win = ventanaVigilada({
     width: 900, height: 700, show: false,
     webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: necesitaSesionDeCuentas(base), url: base });
 
   try {
     if (onProgress) onProgress({ step: 'init', message: 'Leyendo la ficha de la serie…' });
@@ -293,7 +293,7 @@ async function downloadChapters(chapters, fanficId, onProgress, saveContentFn, d
   const win = ventanaVigilada({
     width: 900, height: 700, show: false,
     webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: necesitaSesionDeCuentas(chapters[0]?.url), url: chapters[0]?.url });
 
   let vaciosSeguidos = 0; const comics = cuentaDeComics({ conTexto: desde > 0 });
 

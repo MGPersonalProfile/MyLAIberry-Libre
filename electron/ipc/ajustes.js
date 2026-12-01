@@ -57,6 +57,13 @@ function registrar() {
     return await getSettingsParaInterfaz();
   });
 
+  ipcMain.handle('estado-migracion-interfaz', async () => require('../migrar-interfaz.js').estadoMigracionInterfaz());
+
+  ipcMain.handle('reintentar-migracion-interfaz', async () => {
+    setTimeout(() => { app.relaunch(); app.exit(0); }, 200);
+    return { reiniciando: true };
+  });
+
   ipcMain.handle('buscar-actualizacion', async () =>
     require('../actualizar.js').buscar({ actual: app.getVersion() }));
 

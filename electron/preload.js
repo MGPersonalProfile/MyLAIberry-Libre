@@ -221,6 +221,8 @@ contextBridge.exposeInMainWorld('api', {
   abrirImportadorWeb: (url) => ipcRenderer.invoke('abrir-importador-web', url),
 
   buscarActualizacion: () => ipcRenderer.invoke('buscar-actualizacion'),
+  estadoMigracionInterfaz: () => ipcRenderer.invoke('estado-migracion-interfaz'),
+  reintentarMigracionInterfaz: () => ipcRenderer.invoke('reintentar-migracion-interfaz'),
   instalarActualizacion: () => ipcRenderer.invoke('instalar-actualizacion'),
   onScrapeProgress: (callback) => {
     const oyente = (event, data) => callback(data);

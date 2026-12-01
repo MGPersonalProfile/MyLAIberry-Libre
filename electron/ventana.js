@@ -1,4 +1,5 @@
 const path = require('path');
+const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, protocol, net, session, shell } = require('electron');
 
 const avisos = require('./avisos.js');
@@ -7,6 +8,7 @@ const { esRutaDeBiblioteca } = require('./lan/rutas-seguras.js');
 
 const { raizActual } = require('./db.js');
 
+const PARTICION_INTERFAZ = 'persist:mly-interfaz';
 let mainWindow = null;
 
 function enDesarrollo() {
@@ -41,6 +43,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
+    show: process.env.MYLAIBERRY_VENTANA_OCULTA !== '1',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
       color: '#141414',
@@ -51,7 +54,8 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      partition: PARTICION_INTERFAZ
     }
   });
 
@@ -99,53 +103,61 @@ function esRespuestaDeLaApp(url) {
   return u.hostname === 'localhost' || u.hostname === '127.0.0.1';
 }
 
+function politicaCspActual() {
+  const suelta = enDesarrollo();
+  return [
+    "default-src 'self'",
+
+    suelta
+      ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:"
+      : "script-src 'self' 'wasm-unsafe-eval' blob:",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: local-file: https: http:",
+    "font-src 'self' data:",
+    suelta ? "connect-src 'self' ws: http://localhost:*" : "connect-src 'self'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'"
+  ].join('; ');
+}
+
 function aplicarPoliticaDeContenido() {
-  session.defaultSession.webRequest.onHeadersReceived((detalles, seguir) => {
+  const libre = require('./asistente-web-libre.js');
+  libre.marcarCabecerasConCsp(session.defaultSession);
+  const sesInterfaz = session.fromPartition(PARTICION_INTERFAZ);
+  sesInterfaz.webRequest.onHeadersReceived((detalles, seguir) => {
     if (!esRespuestaDeLaApp(detalles.url)) { seguir({}); return; }
-    const suelta = enDesarrollo();
-    const politica = [
-      "default-src 'self'",
-
-      suelta
-        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:"
-        : "script-src 'self' 'wasm-unsafe-eval' blob:",
-      "style-src 'self' 'unsafe-inline'",
-
-      "img-src 'self' data: blob: local-file: https: http:",
-      "font-src 'self' data:",
-
-      suelta ? "connect-src 'self' ws: http://localhost:*" : "connect-src 'self'",
-      "object-src 'none'",
-      "frame-src 'none'",
-      "base-uri 'none'",
-      "form-action 'none'"
-    ].join('; ');
-
+    seguir({ responseHeaders: { ...detalles.responseHeaders, 'Content-Security-Policy': [politicaCspActual()] } });
+  });
+  session.defaultSession.webRequest.onHeadersReceived((detalles, seguir) => {
+    if (!esRespuestaDeLaApp(detalles.url)) { seguir(libre.evaluarRespuestaDeRed(detalles, session.defaultSession)); return; }
     seguir({
       responseHeaders: {
         ...detalles.responseHeaders,
-        'Content-Security-Policy': [politica]
+        'Content-Security-Policy': [politicaCspActual()]
       }
     });
   });
-
 }
 
 function registrarProtocoloLocal() {
-  protocol.handle('local-file', (request) => {
-
-    const filePath = decodeURIComponent(
+  const atenderLocalFile = (request) => {
+    let filePath = decodeURIComponent(
       request.url.replace(/^local-file:\/\/\/?/, '').replace(/\?.*$/, '')
     );
+    if (process.platform !== 'win32' && filePath && !filePath.startsWith('/')) filePath = '/' + filePath;
     if (!esRutaDeBiblioteca(filePath, raizActual())) {
       return new Response('Acceso no permitido', { status: 403 });
     }
-    return net.fetch('file:///' + filePath);
-  });
-
+    return net.fetch(pathToFileURL(filePath).href);
+  };
+  protocol.handle('local-file', atenderLocalFile);
+  session.fromPartition(PARTICION_INTERFAZ).protocol.handle('local-file', atenderLocalFile);
 }
 
 module.exports = {
+  PARTICION_INTERFAZ,
   createWindow,
   ventana,
   avisar,

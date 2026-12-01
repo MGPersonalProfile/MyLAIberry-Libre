@@ -1,4 +1,5 @@
 import { AnimatePresence } from 'framer-motion';
+import AvisoDeMigracion from './AvisoDeMigracion';
 import Reader from './Reader';
 import ImportModal from './ImportModal';
 import FichaObra from './ficha/FichaObra';
@@ -52,6 +53,7 @@ export default function CapasDeApp({ app }) {
 
   return (
     <>
+      <AvisoDeMigracion />
       <AnimatePresence>
 
         {lector.abierto && lector.obra && (

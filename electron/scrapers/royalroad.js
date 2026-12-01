@@ -251,7 +251,7 @@ async function scrapeRoyalRoad(url, onProgress) {
   const win = ventanaVigilada({
     width: 800, height: 600, show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: true, sitio: 'royalroad' });
   try {
     if (onProgress) onProgress({ step: 'loading', message: 'Cargando página de RoyalRoad...' });
     await mientrasAvance(win, cargarPagina(win, url), 'RoyalRoad');
@@ -292,7 +292,7 @@ async function downloadChapters(chapters, fanficId, onProgress, saveContentFn) {
       nodeIntegration: false,
       contextIsolation: true
     }
-  });
+  }, { conSesion: true, sitio: 'royalroad' });
 
   try {
   for (let i = 0; i < chapters.length; i++) {

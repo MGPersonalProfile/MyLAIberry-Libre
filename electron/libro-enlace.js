@@ -23,41 +23,34 @@ function tipoLibro(buffer) {
   throw new Error('Ese fichero no es un EPUB, un PDF ni un HTML de AO3. MOBI y AZW3 no se admiten.');
 }
 
-function parsearIpv4MapeadaHex(v) {
-  const m = v.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
-  if (!m) return null;
-  const w = parseInt(m[1], 16);
-  const z = parseInt(m[2], 16);
-  return `${(w >> 8) & 0xff}.${w & 0xff}.${(z >> 8) & 0xff}.${z & 0xff}`;
-}
-
-function ipPrivada(ip) {
-  if (net.isIPv6(ip)) {
-    const v = ip.toLowerCase();
-    const mapeada = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapeada) return ipPrivada(mapeada[1]);
-    const hexIpv4 = parsearIpv4MapeadaHex(v);
-    if (hexIpv4) return ipPrivada(hexIpv4);
-    return v === '::' || v === '::1' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v);
-  }
-  const [a, b] = ip.split('.').map(Number);
-  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
-}
+const { ipPrivada } = require('./ip-publica.js');
 
 const resolverDns = async host => (await dns.promises.lookup(host, { all: true })).map(r => r.address);
 
 async function comprobarDestino(url, resolver) {
   const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
-  const ips = net.isIP(host) ? [host] : await resolver(host).catch(() => { throw new Error('No se encuentra ese servidor. Revisa el enlace.'); });
-  if (!ips.length || ips.some(ipPrivada)) throw new Error('Ese enlace apunta a tu red local o a este equipo; sólo se importan libros de webs públicas.');
+  const crudas = net.isIP(host) ? [host] : await resolver(host).catch(() => { throw new Error('No se encuentra ese servidor. Revisa el enlace.'); });
+  const ips = (Array.isArray(crudas) ? crudas : []).map(r => {
+    const address = typeof r === 'string' ? r : String(r?.address || '');
+    const family = (typeof r === 'object' && (r?.family === 4 || r?.family === 6)) ? r.family : net.isIP(address);
+    return { address, family };
+  });
+  if (!ips.length || ips.some(r => !r.family || ipPrivada(r.address))) {
+    throw new Error('Ese enlace apunta a tu red local o a este equipo; sólo se importan libros de webs públicas.');
+  }
+  return ips;
 }
 
 async function pedirConSaltos(direccion, pedir, resolver, signal) {
+  const { pedirConIpFijada, esFetchMockeado } = require('./red-publica.js');
   let actual = direccion;
   for (let salto = 0; salto <= MAX_REDIRECCIONES; salto++) {
-    await comprobarDestino(actual, resolver);
-    const r = await pedir(actual, { redirect: 'manual', signal });
+    const ips = await comprobarDestino(actual, resolver);
+    const r = pedir
+      ? await pedir(actual, { redirect: 'manual', signal })
+      : esFetchMockeado()
+        ? await fetchWeb(actual, { redirect: 'manual', signal, credentials: 'omit' })
+        : await pedirConIpFijada(actual, { ips, redirect: 'manual', signal, credentials: 'omit' });
     const destino = r.status >= 300 && r.status < 400 && r.headers.get('location');
     if (!destino) return r;
     await r.body?.cancel();
@@ -103,17 +96,21 @@ async function leerDescarga(respuesta) {
   finally { await fs.promises.rm(carpeta, { recursive: true, force: true }); }
 }
 
-async function importarEnlace(url, progreso, { pedir, importar, resolver } = {}) {
+async function importarEnlace(url, progreso, { pedir, importar, resolver, signal } = {}) {
   const direccion = direccionWeb(url);
-  const fetchLibro = pedir || fetchWeb;
   const guardar = importar || require('./ipc/descargas').importarLibro;
   progreso?.({ step: 'fetching', message: 'Descargando el libro…' });
   const ctrl = new AbortController();
+  const alAbortarExterno = () => ctrl.abort(signal.reason);
+  if (signal) {
+    if (signal.aborted) ctrl.abort(signal.reason);
+    else signal.addEventListener('abort', alAbortarExterno, { once: true });
+  }
   const carpeta = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mylaiberry-enlace-'));
   try {
     const crudo = path.join(carpeta, 'descarga');
     const descargar = async () => {
-      const respuesta = await pedirConSaltos(direccion, fetchLibro, resolver || resolverDns, ctrl.signal);
+      const respuesta = await pedirConSaltos(direccion, pedir || null, resolver || resolverDns, ctrl.signal);
       return volcarDescarga(respuesta, crudo, ctrl);
     };
     const tipo = sitioDe(direccion) === 'archiveofourown.org'
@@ -121,7 +118,10 @@ async function importarEnlace(url, progreso, { pedir, importar, resolver } = {})
     const fichero = path.join(carpeta, `libro.${tipo}`);
     await fs.promises.rename(crudo, fichero);
     return await guardar(fichero, progreso || (() => {}), { urlOrigen: direccion });
-  } finally { await fs.promises.rm(carpeta, { recursive: true, force: true }); }
+  } finally {
+    signal?.removeEventListener('abort', alAbortarExterno);
+    await fs.promises.rm(carpeta, { recursive: true, force: true });
+  }
 }
 
 const esEnlaceLibro = valor => {

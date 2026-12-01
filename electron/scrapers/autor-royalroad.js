@@ -143,7 +143,7 @@ async function leerAutor(autorUrl) {
   const win = ventanaVigilada({
     width: 1200, height: 900, show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: true, sitio: 'royalroad' });
 
   const todasLasObras = [];
   let nombreFinal = '';

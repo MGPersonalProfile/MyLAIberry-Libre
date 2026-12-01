@@ -88,7 +88,7 @@ async function buscar({ consulta, orden, pagina, url }) {
   const win = ventanaVigilada({
     width: 1200, height: 900, show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: true, sitio: 'royalroad' });
 
   let crudos = [];
   try {

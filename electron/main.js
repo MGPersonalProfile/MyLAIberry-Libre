@@ -32,6 +32,7 @@ if (!instanciaUnica) {
 
 const { initDB, getSettings, alHaberConflicto } = require('./db.js');
 const { migrateUserData } = require('./migrate-userdata.js');
+const { migrarAlmacenamientoInterfaz } = require('./migrar-interfaz.js');
 const cola = require('./cola.js');
 const avisos = require('./avisos.js');
 const enlaces = require('./enlaces.js');
@@ -122,6 +123,13 @@ app.whenReady().then(async () => {
   ventanaApp.registrarProtocoloLocal();
 
   console.log(`[Migración] ${migrateUserData().reason}`);
+
+  migrandoInterfaz = true;
+  try {
+    console.log(`[Migración interfaz] ${(await migrarAlmacenamientoInterfaz()).motivo}`);
+  } finally {
+    migrandoInterfaz = false;
+  }
   await initDB();
 
   require('./aviso-push.js').actual();
@@ -159,6 +167,7 @@ app.whenReady().then(async () => {
 });
 
 let saliendoDeVerdad = false;
+let migrandoInterfaz = false;
 
 function pararServidorLan() {
 
@@ -180,6 +189,7 @@ app.on('before-quit', (evento) => {
 });
 
 app.on('window-all-closed', () => {
+  if (migrandoInterfaz) return;
   if (saliendoDeVerdad) { pararServidorLan(); app.quit(); return; }
 
   getSettings().then((ajustes) => {

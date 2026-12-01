@@ -176,7 +176,7 @@ async function scrape(url, onProgress) {
   const win = ventanaVigilada({
     width: 1200, height: 800, show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: true, sitio: 'ffn' });
 
   const cerrar = () => { if (win && !win.isDestroyed()) win.destroy(); };
 
@@ -264,7 +264,7 @@ async function leerAutor(autorUrl) {
   const win = ventanaVigilada({
     width: 1200, height: 900, show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: true, sitio: 'ffn' });
 
   try {
     const perfil = await mientrasAvance(win, cargarPagina(win, `https://www.fanfiction.net/u/${m[1]}/`)
@@ -324,7 +324,7 @@ async function downloadChapters(chapters, fanficId, onProgress, saveContentFn) {
   const win = ventanaVigilada({
     width: 1200, height: 800, show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true }
-  });
+  }, { conSesion: true, sitio: 'ffn' });
 
   try {
   for (let i = 0; i < chapters.length; i++) {

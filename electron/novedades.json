@@ -1,5 +1,28 @@
 [
   {
+    "version": "2026.12.2",
+    "fecha": "2026-12-01",
+    "resumen": "Protección frente a rebote DNS (en Node y Chromium), interfaz separada con migración de datos locales y sesión aislada para páginas arbitrarias.",
+    "detalle": [
+      {
+        "que": "Las peticiones y ventanas que abren webs ajenas fijan la dirección IP comprobada antes de conectar (en Node y en Chromium, por un proxy local autenticado con cierre estricto que consulta el estado vigente de protección en cada petición, validación de cabecera TLS ClientHello y límites de recursos) y bloquean todos los rangos no públicos de IPv4 e IPv6, incluida Tailscale y 2001::/23.",
+        "porque": "Las revisiones adversarias detectaron que un dominio podía cambiar de IP entre la comprobación y la conexión (rebote DNS), abrir túneles sin autenticación, quedarse con un filtro inicial sin proxy o colarse por rangos IPv6 especiales."
+      },
+      {
+        "que": "La ventana principal de la interfaz vive en su propia partición separada de las ventanas que navegan por internet y migra una sola vez tus datos locales de la interfaz (identificador del aparato, colas pendientes de lectura, posiciones de audio y subrayados en IndexedDB) sin borrar la sesión anterior ni copiar cookies de tus cuentas; WebRTC queda confinado y comprobado sin UDP directo, y los enlaces compartidos de ChatGPT (/share/) siguen abriéndose sin abrir el resto de la cuenta.",
+        "porque": "Evita mezclar el transporte local de la interfaz con el tráfico de webs ajenas, conserva intacta la persistencia local de lectura al cambiar de partición y mantiene funcionando los enlaces compartidos."
+      },
+      {
+        "que": "Las páginas arbitrarias que abre la app (extractor universal, búsqueda de fondos, Wattpad, Webnovel y sitios secuenciales ajenos) corren en su propia sesión aislada sin acceso a las cookies de «Tus cuentas»; AO3, Royal Road, Reddit, FanFiction.net y We Tried TLs siguen entrando con tu sesión y con el dominio autorizado obligatorio (cualquier filtro adicional sólo puede acotarlo, nunca sustituirlo).",
+        "porque": "Antes esas ventanas vigiladas compartían la sesión por defecto donde viven tus cuentas y permitían sustituir el dominio autorizado desde el llamador."
+      },
+      {
+        "que": "Si la migración de tus datos locales de la interfaz falla, se reintenta tres veces en el mismo arranque; si sigue fallando, la aplicación arranca igual y lo avisa abajo a la izquierda con el motivo y un botón que la reinicia para volver a intentarlo antes de abrir la ventana. Cuando por fin sale, se junta lo de antes con lo que escribiste mientras tanto según lo que es cada cosa: las colas, las sesiones sin entregar y las operaciones pendientes de tus subrayados se unen sin repetirse (y si una misma entrada cambió en las dos, se queda la de antes y la otra se aparta), tus subrayados se quedan con la versión más reciente de cada uno (y si en los dos lados chocó el mismo subrayado con el PC, al quedarte con lo tuyo se aplican las dos ediciones) y la app vuelve a pedir al PC los cambios desde el punto más antiguo de las dos; el identificador del aparato y las posiciones de lectura vuelven a ser los de antes, y lo provisional queda apartado con su fecha. Una comprobación de dirección que termina después de que el proxy de la sesión cambie ya no autoriza la petición. Una cola de sesiones de lectura que pase de 200 tras juntarse ya no pierde las que faltan por entregar, y ningún paso de la migración puede dejar colgado el arranque.",
+        "porque": "Las revisiones quinta a octava de Echo vieron que una migración fallida dejaba la interfaz en la partición nueva vacía, que al reintentar con la ventana abierta se podía perder lo último escrito y que «lo viejo gana» para todo apartaba colas que tenían que seguir entregándose; y que el proxy podía reconfigurarse durante la comprobación DNS sin que nadie lo volviera a mirar; y la sexta, que la mezcla de subrayados reconocía una forma de datos que la app no usa.; y la séptima, que dos choques sobre el mismo subrayado perdían la edición provisional."
+      }
+    ]
+  },
+  {
     "version": "2026.11.25",
     "fecha": "2026-11-25",
     "resumen": "Los cómics se descargan con más seguridad, Asura Scans salta los capítulos de pago, y una novela con ilustraciones ya no se confunde con un cómic.",

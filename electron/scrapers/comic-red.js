@@ -46,7 +46,7 @@ async function pedirComic(url, leer, { headers = cabeceras(), minimo, redirect =
     const opcionesRed = { headers, redirect, signal: AbortSignal.timeout(60000) };
     const { pedirPublico } = require('../red-publica.js');
     const res = navegador ? await fetchDeNavegador(url, opcionesRed)
-      : await pedirPublico(url, { pedir: fetch, headers, maxSaltos: redirect === 'follow' ? 5 : 0, signal: opcionesRed.signal });
+      : await pedirPublico(url, { headers, maxSaltos: redirect === 'follow' ? 5 : 0, signal: opcionesRed.signal });
     await comprobarRespuesta(res, url, esperaDatos);
     return leer(res);
   }, minimo);
