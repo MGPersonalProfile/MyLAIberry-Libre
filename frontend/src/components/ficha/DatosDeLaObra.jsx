@@ -13,13 +13,13 @@ function useComicInfo(obra) {
   const [comicInfo, setComicInfo] = useState(null);
   useEffect(() => {
     let activo = true;
-    const esComic = obra?.esComic || obra?.tipo === 'comic' || /webtoon/i.test(obra?.source || '');
+    const esComic = obra?.tipoObra === 'imagen' || obra?.esComic || obra?.tipo === 'comic' || /webtoon/i.test(obra?.source || '');
     if (!esComic || !obra?.id || !window.api?.estadoComic) return undefined;
     window.api.estadoComic(obra.id).then(r => {
       if (activo && r?.status === 'success') setComicInfo(r.data);
     }).catch(() => {});
     return () => { activo = false; };
-  }, [obra?.id, obra?.esComic, obra?.tipo, obra?.source]);
+  }, [obra?.id, obra?.tipoObra, obra?.esComic, obra?.tipo, obra?.source]);
   return comicInfo;
 }
 

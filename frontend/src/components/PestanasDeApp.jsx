@@ -27,6 +27,8 @@ export default function PestanasDeApp({ app }) {
         consulta={nav.consulta}
         alBuscar={nav.setConsulta}
         resultados={app.filtradas}
+        alImportar={bib.fetchLibrary}
+        alProponer={bib.fetchDiscoveries}
       />
     );
   }

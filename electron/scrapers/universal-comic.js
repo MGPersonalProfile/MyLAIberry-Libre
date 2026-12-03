@@ -1,4 +1,5 @@
 const { textoPlano } = require('../capitulo-valido.js');
+const { bloquesDeComentarios } = require('./comentarios-dom.js');
 
 const MIN_VINHETAS = 5;
 const MAX_TEXTO_DE_COMIC = 3000;
@@ -13,24 +14,36 @@ function largoEfectivo(texto = '') {
   return texto.length + cjk * 2;
 }
 
-function imagenesGrandesDelContenido() {
-  var fuera = 'header, nav, aside, footer, [class*="related"], [class*="sidebar"], [id*="sidebar"], [class*="comment"], #comments';
+function imagenesGrandesDelContenido(bloques) {
+  var fuera = 'header, nav, aside, footer, [class*="related"], [class*="sidebar"], [id*="sidebar"], #comments, #comments-section, #disqus_thread, #wpcomm, #wpdcom, #respond, .comments-area, .comment-list, .comment-respond, [data-comments-preview], [data-comments-discussion]';
+  var coms = Array.isArray(bloques) ? bloques : [];
+  function enComentarios(el) {
+    for (var j = 0; j < coms.length; j++) if (coms[j].contains(el)) return true;
+    return false;
+  }
   function contar(raiz) {
     var n = 0, imgs = raiz.querySelectorAll('img');
     for (var k = 0; k < imgs.length; k++) {
       var i = imgs[k];
-      if (i.closest(fuera)) continue;
+      if (i.closest(fuera) || enComentarios(i)) continue;
       var r = i.getBoundingClientRect();
-      if (i.naturalWidth >= 500 && i.naturalHeight >= 500 && r.width >= 300 && r.height >= 300) n++;
+      var lazy = i.getAttribute('loading') === 'lazy';
+      var nw = i.naturalWidth || (lazy ? Number(i.getAttribute('width')) || 0 : 0);
+      var nh = i.naturalHeight || (lazy ? Number(i.getAttribute('height')) || 0 : 0);
+      if (nw >= 500 && nh >= 500 && r.width >= 300 && r.height >= 300) n++;
     }
     return n;
   }
   var candidatos = Array.prototype.slice.call(
     document.querySelectorAll('article, main, [role=main], #content, .entry-content, .chapter-content, #storytext')
-  ).filter(function (e) { return !e.closest(fuera); });
+  ).filter(function (e) { return !e.closest(fuera) && !enComentarios(e); });
   var raiz = null;
   if (candidatos.length) {
-    var largo = function (e) { return ((e.innerText || e.textContent) || '').trim().length; };
+    var largo = function (e) {
+      var total = ((e.innerText || e.textContent) || '').trim().length;
+      for (var j = 0; j < coms.length; j++) if (e.contains(coms[j])) total -= ((coms[j].innerText || coms[j].textContent) || '').trim().length;
+      return Math.max(0, total);
+    };
     candidatos.sort(function (a, b) {
       var diff = largo(b) - largo(a);
       return diff !== 0 ? diff : contar(b) - contar(a);
@@ -40,7 +53,7 @@ function imagenesGrandesDelContenido() {
   return raiz ? contar(raiz) : contar(document.body);
 }
 
-const GUION_IMAGENES_GRANDES = `(${imagenesGrandesDelContenido.toString()})()`;
+const GUION_IMAGENES_GRANDES = `(${imagenesGrandesDelContenido.toString()})((${bloquesDeComentarios.toString()})(document))`;
 
 async function esPaginaDeComic(win, pagina) {
   const imagenesGrandes = await win.webContents.executeJavaScript(GUION_IMAGENES_GRANDES).catch(() => 0);
@@ -49,8 +62,9 @@ async function esPaginaDeComic(win, pagina) {
 
 function errorDeComic(url) {
   let host = 'Este sitio'; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch {  }
+  const { nombresDeFuentesComic } = require('./index.js');
   return Object.assign(new Error(`${host} publica sus capítulos como imágenes (es un cómic) y MyLAIberry no tiene fuente para él: ` +
-    'sólo importa cómics de Webtoon, Flame Comics, MangaDex y Asura Scans.'), { noSoportado: true });
+    `sólo importa cómics de ${nombresDeFuentesComic()}.`), { noSoportado: true });
 }
 
 async function comprobarObraNoEsComic(win, candidatos, leer) {

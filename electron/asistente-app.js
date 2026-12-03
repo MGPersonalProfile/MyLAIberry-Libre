@@ -215,6 +215,12 @@ const CATALOGO = [
     resultado: traduccionDicha, enLecturaDevuelve: traduccionDicha },
   { nombre: 'traducir_sinopsis', nivel: 'accion', canal: 'translate-synopsis', parametros: { obra },
     args: conObra(async (id, a, c) => [id, await c.idioma()]), descripcion: 'Traduce la sinopsis de una obra.' },
+
+  { nombre: 'traducir_fragmento', nivel: 'accion', canal: 'translate-fragment', obraOpcional: true,
+    parametros: { texto: { type: 'string', minLength: 1, maxLength: 6000 }, obra, instruccion: { type: 'string', minLength: 0, maxLength: 300 } },
+    requeridos: ['texto'],
+    args: async (a, c) => [{ texto: a.texto, workId: c.obra ? String(c.obra.id) : null, instruccion: a.instruccion || '', idioma: await c.idioma() }],
+    descripcion: 'Traduce una frase o párrafo concreto al idioma de la app aplicando las reglas globales, el glosario de la obra (si se indica) y una instrucción puntual opcional («no traduzcas X» o «traduce X como Y»).' },
   { nombre: 'marcar_progreso', enLectura: true, nivel: 'accion', canal: 'update-progress', parametros: { obra, capitulo },
     args: conObra((id, a, c) => [id, indice(capituloQueExiste(a.capitulo, c.obra))]), descripcion: 'Marca por qué capítulo va el usuario en una obra. Sólo cuando diga por cuál va: no abre la obra ni sirve para otra cosa.',
 
@@ -244,6 +250,17 @@ const CATALOGO = [
     args: conObra(id => [id, {}]), descripcion: 'Pasa un descubrimiento a la biblioteca y descarga sus capítulos.' },
   { nombre: 'descartar_descubrimiento', nivel: 'accion', canal: 'discard-work', parametros: { obra }, ambito: 'descubiertas',
     args: conObra(id => [id]), descripcion: 'Descarta un descubrimiento que no interesa.' },
+
+  { nombre: 'descartes_recientes', nivel: 'lectura', canal: 'get-discarded-works', args: async () => [],
+    resultado: (lista) => ({ cuantas: (lista || []).length, obras: (lista || []).slice(0, 30).map(o => ({
+      id: String(o.id), titulo: o.title, autor: o.author, sitio: o.source,
+      descartadaEn: o.descartadaEn ? new Date(o.descartadaEn).toISOString().slice(0, 10) : undefined
+    })) }),
+    descripcion: 'Lista los descubrimientos descartados en los últimos 7 días que todavía se pueden recuperar con deshacer_descarte.' },
+  { nombre: 'deshacer_descarte', nivel: 'accion', canal: 'undo-discard', parametros: { obra }, ambito: 'descartadas',
+    args: conObra(id => [id]),
+    inverso: (a, c) => ({ canal: 'discard-work', args: [c.obra.id], queda: 'vuelve a quedar descartada' }),
+    descripcion: 'Recupera un descubrimiento descartado en los últimos 7 días (por título o id) y lo devuelve a Descubrimientos. Reversible con deshacer.' },
   { nombre: 'preferencias_descubrimientos', nivel: 'lectura', canal: 'get-discovery-preferences', args: async () => [],
     descripcion: 'Fandoms y autores de TODOS los descubrimientos, incluidos los ocultos, con cantidades y preferencias de bloqueo. totalVisibles dice cuántos se recomiendan ahora, totalOcultas cuántos se ocultan. Consulta antes de descartar por fandom o bloquear un autor; no deduzcas el fandom del título.' },
   { nombre: 'descartar_fandom', nivel: 'confirmar', canal: 'decidir-descubrimientos', parametros: { fandom: texto },
@@ -384,15 +401,15 @@ const CATALOGO = [
 async function idsDeVarias(a, c) {
   const lista = (await c.llamar('get-library', [])).filter(o => o.origen !== 'descubierta' && o.origen !== 'descartada');
   if (a.todas) return lista.map(o => String(o.id));
-  const normal = s => String(s || '').trim().toLowerCase();
+  const { resolverObra } = require('./asistente-app-ejecutar.js');
   const faltan = [], ids = [];
   for (const t of a.obras || []) {
-    const o = lista.find(x => String(x.id) === String(t) || normal(x.title) === normal(t));
-    if (o) ids.push(String(o.id)); else faltan.push(t);
+    try { ids.push(String(resolverObra(t, lista).id)); }
+    catch (e) { if (/^No hay ninguna obra/.test(e.message)) faltan.push(t); else throw e; }
   }
   if (faltan.length) throw Object.assign(new Error(`No están en la biblioteca: ${faltan.join(', ')}. No se ha rehecho nada.`), { delUsuario: true });
   if (!ids.length) throw Object.assign(new Error('Dime qué obras, o todas.'), { delUsuario: true });
-  return ids;
+  return [...new Set(ids)];
 }
 
 async function suscripcion(consulta, c) {

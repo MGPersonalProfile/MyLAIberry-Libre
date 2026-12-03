@@ -4,9 +4,9 @@ const { ventanaVigilada } = require('./ventana-aislada.js');
 
 async function pedirHTML(url, msTope = 45000) {
   return conRitmo(url, async () => {
-    const r = await fetch(url, {
+    const r = await require('../red-publica.js').pedirPublico(url, {
+      soloHttps: true,
       headers: cabeceras({ 'Accept': 'text/html,application/xhtml+xml' }),
-      redirect: 'follow',
       signal: AbortSignal.timeout(msTope)
     });
     if (r.status === 404) throw Object.assign(new Error('La obra ya no existe en AO3 (404). ¿La han borrado?'), { noExiste: true });

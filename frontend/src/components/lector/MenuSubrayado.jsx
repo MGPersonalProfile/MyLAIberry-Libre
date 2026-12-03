@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy, Highlighter, Image, MessageSquarePlus, Trash2 } from 'lucide-react';
+import { Copy, Highlighter, Image, Languages, MessageSquarePlus, Trash2 } from 'lucide-react';
 import { PrimaryButton, DestructiveButton, SecondaryButton } from '../ui/Buttons';
 import { useI18n } from '../../i18n/I18nContext';
 import { COLORES } from './subrayadoDom';
 import useSubrayados from '../../hooks/useSubrayados';
 import { copiarCita, guardarTarjeta } from './exportarTarjeta';
+import TraducirSeleccion from './TraducirSeleccion';
 
 const TONO = { amarillo: '#f5d547', verde: '#6fcf7f', azul: '#5aa9f0', rosa: '#f08fb8', naranja: '#f2a04a' };
 
@@ -25,11 +26,11 @@ function Colores({ actual, alElegir, t }) {
 const caja = 'fixed z-[260] rounded-lg bg-surface-secondary border border-border shadow-xl p-2';
 const dentro = (x, ancho) => Math.min(Math.max(8, x - ancho / 2), window.innerWidth - ancho - 8);
 
-function MenuDeSeleccion({ seleccion, marcar, t }) {
+function MenuDeSeleccion({ seleccion, marcar, traducir, t }) {
   const arriba = seleccion.arriba > 64;
   return (
     <div className={`${caja} flex items-center gap-2`} data-menu-subrayado="seleccion" role="toolbar"
-      style={{ left: dentro(seleccion.x, 300), top: arriba ? seleccion.arriba - 52 : seleccion.abajo + 8 }}>
+      style={{ left: dentro(seleccion.x, 320), top: arriba ? seleccion.arriba - 52 : seleccion.abajo + 8 }}>
       <Highlighter className="w-4 h-4 text-text-secondary shrink-0" aria-hidden="true" />
       <Colores actual={null} alElegir={c => marcar(c, 'subrayado')} t={t} />
       <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => marcar('amarillo', 'nota')}
@@ -37,6 +38,13 @@ function MenuDeSeleccion({ seleccion, marcar, t }) {
         className="w-9 h-9 md:w-7 md:h-7 grid place-items-center rounded-md hover:bg-surface-hover text-text-primary">
         <MessageSquarePlus className="w-4 h-4" />
       </button>
+      {traducir && (
+        <button type="button" onMouseDown={e => e.preventDefault()} onClick={traducir}
+          aria-label={t('reader.frag.translate')} title={t('reader.frag.translate')} data-accion="traducir-seleccion"
+          className="w-9 h-9 md:w-7 md:h-7 grid place-items-center rounded-md hover:bg-surface-hover text-text-primary">
+          <Languages className="w-4 h-4" />
+        </button>
+      )}
     </div>
   );
 }
@@ -118,9 +126,23 @@ export default function MenuSubrayado({ scrollRef, story, capitulo, variante, cl
   const obra = story;
   const { t } = useI18n();
   const sub = useSubrayados({ scrollRef, obra: story.id, capitulo, variante, claves });
+  const [traduccion, setTraduccion] = useState(null);
+  const tradActiva = traduccion && traduccion.capitulo === capitulo ? traduccion : null;
+  const puedeTraducir = Boolean(window.api?.translateFragment);
+
+  const abrirTraduccion = () => {
+    const cita = sub.seleccion?.ancla?.cita;
+    if (!cita) return;
+    setTraduccion({ capitulo, texto: cita, x: sub.seleccion.x, arriba: sub.seleccion.arriba, abajo: sub.seleccion.abajo });
+    window.getSelection()?.removeAllRanges();
+    sub.cerrar();
+  };
+
   const viva = sub.abierta && sub.anotaciones.find(a => a.id === sub.abierta.id);
-  const contenido = sub.seleccion
-    ? <MenuDeSeleccion seleccion={sub.seleccion} marcar={sub.marcar} t={t} />
-    : viva && <Anotacion key={`${viva.id}:${viva.revision}`} anotacion={viva} punto={sub.abierta} editar={sub.editar} borrar={sub.borrar} cerrar={sub.cerrar} resolver={sub.resolver} obra={obra} capitulo={capitulo} t={t} />;
+  const contenido = tradActiva
+    ? <TraducirSeleccion key={tradActiva.texto} pedido={tradActiva} obra={obra} cerrar={() => setTraduccion(null)} />
+    : sub.seleccion
+      ? <MenuDeSeleccion seleccion={sub.seleccion} marcar={sub.marcar} traducir={puedeTraducir ? abrirTraduccion : null} t={t} />
+      : viva && <Anotacion key={`${viva.id}:${viva.revision}`} anotacion={viva} punto={sub.abierta} editar={sub.editar} borrar={sub.borrar} cerrar={sub.cerrar} resolver={sub.resolver} obra={obra} capitulo={capitulo} t={t} />;
   return contenido ? createPortal(contenido, document.body) : null;
 }

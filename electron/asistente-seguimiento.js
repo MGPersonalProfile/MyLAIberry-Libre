@@ -1,5 +1,6 @@
 const str = { type: 'string', minLength: 1, maxLength: 300 };
 const { MODELOS } = require('./asistente-estado');
+const { coincideTitulo } = require('./titulo-con-erratas');
 const normal = (t) => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 const palabras = (t) => normal(t).replace(/[^\p{L}\p{N} ]/gu, ' ').split(' ').filter(w => w.length > 2);
@@ -19,7 +20,7 @@ async function titulosDe(services) {
 
 const GENERAL = /^(?:general|ninguna|sin obra|none|global)$/i;
 const deLaObra = (m, obra, titulo) => !obra || (GENERAL.test(String(obra).trim()) ? !m.workId
-  : (m.workId && String(titulo(m.workId)).toLowerCase().includes(String(obra).toLowerCase().trim())));
+  : (m.workId && (String(titulo(m.workId)).toLowerCase().includes(String(obra).toLowerCase().trim()) || coincideTitulo(obra, titulo(m.workId)))));
 const conObra = (m, titulo) => m.text + (m.workId ? ` (de «${titulo(m.workId)}»)` : '');
 
 function unoDe(candidatos, pedido, que, nombre) {
@@ -47,7 +48,7 @@ function herramientasDeSeguimiento(add, { state, services }) {
       const titulos = new Map((await services.library()).map(o => [String(o.id), o.title]));
       const vivas = (x) => x.status !== 'closed';
       const candidatos = [
-        ...(s.radar || []).filter(vivas).filter(r => seParecen(titulos.get(String(r.workId)), que)).map(r => ({ tipo: 'radar', id: r.id, nombre: titulos.get(String(r.workId)) })),
+        ...(s.radar || []).filter(vivas).filter(r => { const t = titulos.get(String(r.workId)); return seParecen(t, que) || coincideTitulo(que, t); }).map(r => ({ tipo: 'radar', id: r.id, nombre: titulos.get(String(r.workId)) })),
         ...(s.investigations || []).filter(vivas).filter(j => seParecen(j.query, que)).map(j => ({ tipo: 'investigations', id: j.id, nombre: j.query }))
       ];
 
@@ -70,6 +71,7 @@ function herramientasDeIniciativa(add, { state, services = {} }) {
     async () => ((await state.read()).inbox || []).map(m => ({ aviso: m.text, cuando: dia(m.at) })));
   add('quitar_avisos', 'Quita avisos ya atendidos: el que se parezca a aviso, o todos con todos=true.',
     { aviso: str, todos: { type: 'boolean' } }, async ({ aviso, todos }) => {
+      if (!todos && !aviso) throw require('./asistente-validar').errorArgumentos('Falta argumento: indica aviso (texto del aviso a quitar) o todos=true. Vuelve a llamar con uno de los dos.');
       const s = await state.read();
       const quitar = todos ? (s.inbox || []) : [unoDe((s.inbox || []).filter(m => seParecen(m.text, aviso)), aviso, 'ningún aviso', m => m.text)];
       const ids = new Set(quitar.map(m => m.id));
@@ -80,7 +82,7 @@ function herramientasDeIniciativa(add, { state, services = {} }) {
     { obra: str, investigacion: str }, async ({ obra, investigacion }) => {
       const s = await state.read();
       const trabajos = (s.investigations || []).filter(j => !investigacion || seParecen(j.query, investigacion));
-      const pares = trabajos.flatMap(j => (j.findings || []).filter(f => !(j.excluded || []).includes(f.url) && seParecen(f.title, obra)).map(f => ({ j, f })));
+      const pares = trabajos.flatMap(j => (j.findings || []).filter(f => !(j.excluded || []).includes(f.url) && (seParecen(f.title, obra) || coincideTitulo(obra, f.title))).map(f => ({ j, f })));
       const { j, f } = unoDe(pares, obra, 'ningún hallazgo de tus investigaciones', p => `${p.f.title} (de «${p.j.query}»)`);
       await state.update(n => { const x = n.investigations.find(v => v.id === j.id); if (x && !x.excluded.includes(f.url)) x.excluded.push(f.url); });
       return { descartado: f.title, de: j.query };

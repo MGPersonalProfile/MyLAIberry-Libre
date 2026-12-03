@@ -114,6 +114,31 @@ async function portadasEnLaCarpetaActual({ db, writeDB }) {
   }
 }
 
+const { migrarObrasWebtoon } = require('./migrar-webtoon.js');
+const VERSION_TIPO_OBRA = 1;
+
+async function tipoDeCadaObra({ db, writeDB, raiz }) {
+  const obras = db.data.fanfics || [];
+  const { TIPOS_DE_OBRA, derivarTipoObra } = require('../tipo-obra.js');
+  const faltan = obras.some(f => !TIPOS_DE_OBRA.includes(f.tipoObra));
+  if (db.data._versionTipoObra === VERSION_TIPO_OBRA && !faltan) return;
+
+  const path = require('path');
+  const { getDataRoot, ID_DE_OBRA } = require('./nucleo.js');
+  const base = raiz || getDataRoot();
+  let tocadas = 0;
+  for (const f of obras) {
+    if (TIPOS_DE_OBRA.includes(f.tipoObra)) continue;
+    const id = String(f.id ?? '');
+    const carpeta = base && ID_DE_OBRA.test(id) ? path.join(base, 'fanfics', id) : undefined;
+    const derivado = derivarTipoObra(f, { carpeta });
+    if (f.tipoObra !== derivado) { f.tipoObra = derivado; tocadas++; }
+  }
+  db.data._versionTipoObra = VERSION_TIPO_OBRA;
+  await writeDB();
+  console.log(`[Migración] tipo de obra asignado en ${tocadas} obra(s); ${obras.filter(f => f.tipoObra === 'imagen').length} de imagen.`);
+}
+
 const MIGRACIONES = [
   camposQueFaltan,
   glosarioInicial,
@@ -122,6 +147,8 @@ const MIGRACIONES = [
   resembrarGlosarios,
   cifrarLaClave,
   portadasEnLaCarpetaActual,
+  migrarObrasWebtoon,
+  tipoDeCadaObra,
   contadoresContraElDisco
 ];
 

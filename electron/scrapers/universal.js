@@ -4,6 +4,7 @@ const { cargarPagina, PACIENCIA, mientrasAvance } = require('./navegar.js');
 const { exigirAlgoGuardado } = require('./guardado.js');
 const { textoPlano } = require('../capitulo-valido.js');
 const { pareceCapituloDeComic, esPaginaDeComic, comprobarObraNoEsComic, cuentaDeComics } = require('./universal-comic.js');
+const { bloquesDeComentarios, esEnlaceDeComentario } = require('./comentarios-dom.js');
 
 let readabilitySource = null;
 function getReadabilitySource() {
@@ -36,6 +37,8 @@ const guionDeLectura = (source) => `
 
       try {
         const docClone = document.cloneNode(true);
+        const bloques = (${bloquesDeComentarios.toString()})(docClone);
+        for (const b of bloques) b.remove();
         const reader = new Readability(docClone);
         const article = reader.parse();
 
@@ -96,8 +99,11 @@ async function extractLinks(url, win) {
   const links = await win.webContents.executeJavaScript(`
     (() => {
       const seen = new Set();
+      const bloques = (${bloquesDeComentarios.toString()})(document);
+      const enComentarios = el => bloques.some(b => b.contains(el));
       return Array.from(document.querySelectorAll('a[href]'))
         .filter(a => {
+          if (enComentarios(a)) return false;
           const text = a.textContent.trim();
           const href = a.href;
           if (!text || text.length < 2 || href.startsWith('javascript:') || href === '#') return false;
@@ -119,7 +125,7 @@ function detectChapterLinks(links, sourceUrl) {
   const sourceDomain = new URL(sourceUrl).hostname;
 
   const sameDomainsLinks = links.filter(l => {
-    try { return new URL(l.url).hostname === sourceDomain; } catch { return false; }
+    try { return new URL(l.url).hostname === sourceDomain && !esEnlaceDeComentario(l.url, l.title); } catch { return false; }
   });
 
   const chapterPatterns = [

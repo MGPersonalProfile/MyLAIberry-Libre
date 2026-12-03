@@ -1,5 +1,97 @@
 [
   {
+    "version": "siguiente",
+    "resumen": "El modo «siempre abierta» del servidor ya no se da por apagado cuando Tailscale ya estaba publicando la biblioteca.",
+    "detalle": [
+      {
+        "que": "Si Tailscale ya publica la biblioteca, la app no vuelve a tocar su configuración: en el servidor, otra publicación de Tailscale hacía fallar cualquier cambio y el móvil se quedaba reintentando sin fin.",
+        "porque": "Tailscale exige permisos de administrador para cambiar la configuración cuando otra publicación sirve una carpeta, aunque lo nuestro ya esté puesto."
+      }
+    ]
+  },
+  {
+    "version": "2026.12.3",
+    "resumen": "Ya puedes buscar obras fuera de tu biblioteca desde Explorar y traducir frases seleccionadas mientras lees; los extractores descartan comentarios, Webtoon recorre toda la paginación, la biblioteca distingue texto de imagen y nace la app nativa de Android. El asistente reconoce variantes obvias de títulos sin confundir obras distintas, y corrige sus propias llamadas incompletas.",
+    "detalle": [
+      {
+        "que": "En Explorar aparece un selector «Buscar fuera» para buscar en AO3, RoyalRoad, FanFiction.net, Wattpad, Gutenberg, Webnovel y We Tried TLs con filtros (sitio, orden, estado, mínimo de palabras, fandom, pareja, género e idioma), importar directo o mandar a «Por decidir»; y el asistente ya puede listar y recuperar descartes de los últimos 7 días con deshacer.",
+        "porque": "Antes buscar obras fuera exigía abrir el navegador o pasar por el chat del asistente, y el asistente no podía recuperar descartes recientes como ya hacía la interfaz."
+      },
+      {
+        "que": "Al seleccionar texto en el lector sale el botón «Traducir selección», que traduce el fragmento al instante aplicando el glosario de la obra y tus reglas generales, permite probar una indicación puntual (y guardarla en el glosario si es concreta) y comparte el mismo canal con la herramienta traducir_fragmento del asistente.",
+        "porque": "Leer en inglés sin salir del capítulo pedía traducir una frase suelta al momento sin perder tus reglas, y además se corrigió que una indicación puntual quedaba tapada por un término anterior del glosario."
+      },
+      {
+        "que": "Al importar o descargar desde Asura Scans, sitios genéricos, novelas secuenciales, AO3 o Webnovel, se apartan los hilos de comentarios (Disqus, wpDiscuz, comentarios de WordPress, secciones de comentarios/respuestas/discusión y las cajas de comentarios de Asura y Comicu) antes de leer el índice y el cuerpo.",
+        "porque": "En sitios de webcómics y blogs, los comentarios debajo del capítulo entraban como texto del capítulo o creaban capítulos falsos a partir de enlaces y perfiles de comentaristas."
+      },
+      {
+        "que": "El detector de cómics sin soporte ahora cuenta también las viñetas con carga diferida (como Comicu) y no se deja engañar por miles de caracteres de comentarios.",
+        "porque": "Comicu cargaba las viñetas al hacer scroll y pasaba por novela de texto, generando capítulos con basura en vez de avisar al momento."
+      },
+      {
+        "que": "El lector y «Reparar obra» ahora reconocen capítulos contaminados con bloques de comentarios para ocultarlos al leer y volver a descargarlos limpios.",
+        "porque": "Si alguna obra ya guardada traía un bloque de comentarios incrustado, «Reparar obra» antes sólo detectaba capítulos vacíos o duplicados."
+      },
+      {
+        "que": "El extractor de Webtoon recorre todos los bloques de paginación hasta el final sin cortarse en las primeras 11 páginas ni repetir la primera, entrega el capítulo 1 desde el episodio más antiguo y guarda también la portada y la sinopsis limpias.",
+        "porque": "Series largas como unOrdinary / extraOrdinario (más de 400 episodios) se quedaban cortadas en los 110 más recientes y el capítulo 1 abría un episodio avanzado."
+      },
+      {
+        "que": "Al actualizar o reanudar un cómic ya descargado, los ficheros y las carpetas de viñetas se recolocan juntos con su episodio exacto aunque compartan texto en la dirección, sin volver a bajar los que ya tienes ni mezclar órdenes; al arrancar se limpian además los autores de Webtoon que aún tenían saltos, tabuladores o «author info» y se enderezan obras que hubieran quedado al revés.",
+        "porque": "Mark of the Fool conservaba basura del HTML en el autor y actualizar un Webtoon ya bajado habría pisado o descolocado sus viñetas."
+      },
+      {
+        "que": "Cada obra guarda su tipo («texto» para fanfics y novelas, «imagen» para webcómics y manhwas) y una migración automática rellena las obras que ya tenías mirando su web de origen y cómo se guardaron sus capítulos, sin tocar nada de tu contenido.",
+        "porque": "Antes no había forma fiable de separar tus cómics de tus novelas cuando un sitio no traía etiquetas."
+      },
+      {
+        "que": "En Biblioteca puedes filtrar con un toque entre «Todas», «Texto» y «Cómics», combinándolo con el estado de lectura y tus estanterías.",
+        "porque": "Permite ver de golpe todos tus manhwas y webcómics o sólo tus lecturas de texto."
+      },
+      {
+        "que": "El asistente puede filtrar tu biblioteca por tipo («texto» o «imagen») y por web de origen, y tiene una herramienta para ver qué fuentes de importación soporta la app (con sus dominios e idiomas) y qué sitios de cómic no se soportan.",
+        "porque": "Cuando le pedías operar sobre todos tus webcómics o redescargarlos en español, no podía identificarlos por tipo ni ver las fuentes nativas."
+      },
+      {
+        "que": "Nuevas fuentes nativas de manhwas y cómics en español: ZonaTMO (zonatmo.org), LectorManga (lector-mangas.lat / lectormangaa.com) y Olympus Scanlation (olympusxyz.com / olympusbiblioteca.com), y aviso directo para dominios caídos de TMO/LectorManga y para VerManhwa (bloqueado por Cloudflare Turnstile).",
+        "porque": "Faltaba repertorio nativo en español para importar o redescargar manhwas directamente en tu idioma."
+      },
+      {
+        "que": "MyLAIberry añade soporte para empaquetarse como aplicación nativa de Android (`com.mylaiberry.app`, Capacitor 8) reutilizando toda la interfaz móvil actual, conectando con el servidor sin abrir CORS mediante puente nativo HTTP/SSE y descargando obras para viaje en almacenamiento propio con WorkManager en primer plano aunque la pantalla esté bloqueada.",
+        "porque": "La PWA en Chrome congela el service worker a los pocos minutos de apagar la pantalla y depende de permisos opacos del navegador; la app nativa permite descargas fiables en segundo plano y convive con la PWA sin romper el escritorio ni la versión web."
+      },
+      {
+        "que": "Todas las herramientas del asistente (borrar, marcar progreso, rehacer traducciones, estanterías, reglas, leer el primer capítulo, investigar propuestas y el MCP) encuentran obras aunque falte o sobre el artículo, cambie singular/plural, mayúsculas o signos («The Breaker» encuentra «Breakers»), sin elegir ni borrar nunca una obra parecida que no es y preguntando con señas limpias si hay varias candidatas.",
+        "porque": "Al pedir borrar «The Breaker» contestó que no había ninguna obra pese a tener «Breakers», y al preguntar por dos «Mark of the Fool» las señas traían saltos y tabulaciones del autor y dejaban un fallo falso en el buzón."
+      },
+      {
+        "que": "Todos los argumentos obligatorios de las herramientas del asistente llevan descripción clara y, si el modelo llama con argumentos vacíos, mal formados o con una opción fuera de lista, el error le dice qué falta o qué valores valen para que reintente en el acto; también se corrigió la validación de listas mínimas y del presupuesto de investigar_propuesta.",
+        "porque": "anotar_idea llamada sin argumentos devolvía «Falta argumento: texto» sin guiar al modelo para reintentar, y buscar_obras con un orden no válido no listaba las opciones admitidas."
+      },
+      {
+        "que": "Con un título aproximado el asistente propone la obra pero no la elige: «The Breaker» ya no se confunde con su secuela «The Breaker: New Waves», «The Wandering Inn II» no se toma por «III», «Volume 2» no casa con «Volume 2: Part 3», las variantes parecidas se reúnen antes de decidir que sólo hay una, y los errores de argumentos del asistente no repiten lo que mandó el modelo, llevan ejemplos válidos y sólo apuntan en el buzón los nombres de los argumentos. Los números y sí/no sólo se aceptan como texto en el valor de ajustar_lector, y un ejemplo de reintento que no cabe se omite en vez de llegar cortado. El asistente sólo elige una obra cuando el título coincide exactamente (mayúsculas, acentos, espacios y puntuación aparte, con las mismas cifras); artículo, plural, secuelas y erratas se le proponen al usuario para que confirme.",
+        "porque": "La revisión de Echo encontró que una secuela o un volumen distinto podían tomarse por la obra pedida (con riesgo al borrar) y que un valor raro del modelo podía romper la propia validación o colarse en sus mensajes y en el buzón."
+      },
+      {
+        "que": "La versión de Windows vuelve a compilarse: un fichero interno de la traducción rápida se llamaba casi igual que la propia ventana de traducción y, en Windows, se confundían.",
+        "porque": "En Linux se distinguen las mayúsculas y compilaba; en Windows no, y el instalador fallaba. Ahora una comprobación impide dos ficheros que sólo se diferencien en mayúsculas."
+      }
+    ],
+    "fecha": "2026-12-03"
+  },
+  {
+    "version": "2026.12.2-2",
+    "resumen": "Los subrayados que se sincronizan entre aparatos ya no se pisan entre sí cuando dos aparatos usan el mismo número de operación.",
+    "detalle": [
+      {
+        "que": "El sincronizador retira, junta pestañas y encadena los cambios de subrayado por aparato y operación, no sólo por operación.",
+        "porque": "Dos aparatos podían generar el mismo número de operación y uno anulaba o encadenaba mal el cambio del otro (revisión de Echo)."
+      }
+    ],
+    "fecha": "2026-12-02"
+  },
+  {
     "version": "2026.12.2",
     "fecha": "2026-12-01",
     "resumen": "Protección frente a rebote DNS (en Node y Chromium), interfaz separada con migración de datos locales y sesión aislada para páginas arbitrarias.",

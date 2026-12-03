@@ -1,7 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { CATALOGO } = require('./asistente-app');
 const { SOLO_EN_EL_PC } = require('./lan/puente');
-const { conErratas } = require('./titulo-con-erratas');
+const { clasificarCandidatas } = require('./titulo-con-erratas');
 const { esDeLaBiblioteca } = require('./origen');
 const { mismaObra } = require('./misma-obra');
 const { recortar, sinRuido } = require('./asistente-recorte');
@@ -13,31 +13,38 @@ const CADUCIDAD = 60 * 60 * 1000;
 
 const normal = (t) => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
+function limpiarDato(t, max = 80) {
+  const s = String(t || '').replace(/\s+/g, ' ').replace(/\s+,/g, ',').trim();
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+
 function senasDe(o) {
-  const senas = [o.author && `de ${o.author}`, o.source, o.downloadedChapters != null && `${o.downloadedChapters} capítulos descargados`,
+  const autor = limpiarDato(o.author);
+  const senas = [autor && `de ${autor}`, o.source, o.downloadedChapters != null && `${o.downloadedChapters} capítulos descargados`,
     Number(o.currentChapter) > 0 && `va por el ${Number(o.currentChapter) + 1}`,
 
     (o.addedAt || /^\d{4}-\d{2}-\d{2}/.test(o.anadida || '')) && `añadida el ${new Date(o.addedAt || o.anadida).toISOString().slice(0, 10)}`].filter(Boolean);
-  return `«${o.title}» (id ${o.id}${senas.length ? ', ' + senas.join(', ') : ''})`;
+  return `«${limpiarDato(o.title, 120)}» (id ${o.id}${senas.length ? ', ' + senas.join(', ') : ''})`;
 }
 
 function resolverObra(pedida, obras, donde = 'en la biblioteca') {
   const porId = obras.find(o => String(o.id) === String(pedida).trim());
   if (porId) return porId;
-  const buscada = normal(pedida);
-  const exactas = obras.filter(o => normal(o.title) === buscada);
-  if (exactas.length === 1) return exactas[0];
-  let parecidas = exactas.length ? exactas : obras.filter(o => normal(o.title).includes(buscada));
-  if (!parecidas.length) parecidas = obras.filter(o => conErratas(pedida, o.title));
-  if (parecidas.length === 1) return parecidas[0];
+  const { candidatas: parecidas, identifica } = clasificarCandidatas(pedida, obras);
+  if (identifica) return parecidas[0];
   if (!parecidas.length) throw new Error(`No hay ninguna obra «${pedida}» ${donde}.`);
 
+  if (parecidas.length === 1) {
+    throw Object.assign(new Error(`No hay ninguna obra «${pedida}» ${donde} con ese título exacto; la más parecida es ${senasDe(parecidas[0])}. ` +
+      'Si el usuario se refiere a ésa, repite con su id; si no, díselo. Nunca la uses sin que lo confirme.'), { delUsuario: true });
+  }
+
   const repetida = parecidas.every(o => o.url && mismaObra(o.url, parecidas[0].url));
-  throw new Error(`«${pedida}» puede ser varias: ${parecidas.slice(0, 6).map(senasDe).join('; ')}. ` +
+  throw Object.assign(new Error(`«${pedida}» puede ser varias: ${parecidas.slice(0, 6).map(senasDe).join('; ')}. ` +
     (repetida ? 'Son la misma obra repetida en la biblioteca. ' : '') +
     'Si lo que ha dicho el usuario ya elige una, repite con su id; si no, pregúntale con esas señas, nunca por el id. ' +
     'Esta duda es sólo de esta herramienta, que recibe un título: en la app cada obra tiene sus propios botones, así que no explica ningún fallo que cuente el usuario. ' +
-    'No la esquives haciendo lo mismo con otras obras o con todas.');
+    'No la esquives haciendo lo mismo con otras obras o con todas.'), { delUsuario: true });
 }
 
 function exigirBien(resultado) {
@@ -51,6 +58,9 @@ function exigirBien(resultado) {
 function obraDeLaEntrada(entrada, pedida, todas) {
   if (entrada.ambito === 'descubiertas') {
     return resolverObra(pedida, todas.filter(o => o.origen === 'descubierta'), 'entre los descubrimientos');
+  }
+  if (entrada.ambito === 'descartadas') {
+    return resolverObra(pedida, todas.filter(o => o.origen === 'descartada'), 'entre los descartes recientes');
   }
   try { return resolverObra(pedida, todas.filter(esDeLaBiblioteca)); }
   catch (e) {

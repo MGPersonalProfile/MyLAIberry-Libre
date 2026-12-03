@@ -1,4 +1,3 @@
-const https = require('https');
 const { leerCapitulos, lectoresJsdom, TECHO_DEL_FICHERO } = require('../epub.js');
 const { exigirAlgoGuardado } = require('./guardado.js');
 const { cabeceras } = require('../user-agent.js');
@@ -7,65 +6,35 @@ const FICHUB_API = 'https://fichub.net/api/v0';
 
 const TOPE_MS = 45_000;
 
-function apiGet(endpoint) {
-  return new Promise((resolve, reject) => {
-    const url = `${FICHUB_API}${endpoint}`;
-    const peticion = https.get(url, {
-      headers: cabeceras({ 'Accept': 'application/json' })
-    }, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        try {
-          resolve(JSON.parse(data));
-        } catch {
-          reject(new Error(`FicHub API response inválida: ${data.substring(0, 200)}`));
-        }
-      });
-    });
-
-    peticion.on('error', reject);
-
-    peticion.setTimeout(TOPE_MS, () => {
-      peticion.destroy(new Error(`FicHub no respondió en ${TOPE_MS / 1000}s`));
-    });
+async function apiGet(endpoint) {
+  const r = await require('../red-publica.js').pedirPublico(`${FICHUB_API}${endpoint}`, {
+    soloHttps: true, headers: cabeceras({ Accept: 'application/json' }), signal: AbortSignal.timeout(TOPE_MS)
   });
+  if (!r.ok) {
+    await r.body?.cancel();
+    throw new Error(`FicHub respondió HTTP ${r.status}`);
+  }
+  return r.json();
 }
 
-function downloadFile(url, { techo = TECHO_DEL_FICHERO, saltos = 5 } = {}) {
-  return new Promise((resolve, reject) => {
-    const proto = url.startsWith('https') ? https : require('http');
-    const peticion = proto.get(url, {
-      headers: cabeceras()
-    }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        if (saltos <= 0) return reject(new Error('FicHub redirige sin parar'));
-        const destino = new URL(res.headers.location, url).href;
-        return downloadFile(destino, { techo, saltos: saltos - 1 }).then(resolve).catch(reject);
-      }
-      const demasiado = () => new Error(`El EPUB de FicHub pasa de ${Math.round(techo / 1048576)} MB: no parece un libro`);
-      if (Number(res.headers['content-length']) > techo) {
-        res.destroy();
-        return reject(demasiado());
-      }
-      const chunks = [];
-      let bytes = 0;
-      res.on('data', chunk => {
-        bytes += chunk.length;
-        if (bytes > techo) { res.destroy(); peticion.destroy(); return reject(demasiado()); }
-        chunks.push(chunk);
-      });
-      res.on('end', () => resolve(Buffer.concat(chunks)));
-      res.on('error', reject);
-    });
-
-    peticion.on('error', reject);
-
-    peticion.setTimeout(TOPE_MS, () => {
-      peticion.destroy(new Error(`FicHub no envió el fichero en ${TOPE_MS / 1000}s`));
-    });
+async function downloadFile(url, { techo = TECHO_DEL_FICHERO, saltos = 5, pedir = require('../red-publica.js').pedirPublico } = {}) {
+  const r = await pedir(url, {
+    soloHttps: true, maxSaltos: saltos, headers: cabeceras(), signal: AbortSignal.timeout(TOPE_MS)
   });
+  const demasiado = () => new Error(`El EPUB de FicHub pasa de ${Math.round(techo / 1048576)} MB: no parece un libro`);
+  if (!r.ok || Number(r.headers.get('content-length')) > techo) {
+    await r.body?.cancel();
+    if (!r.ok) throw new Error(`FicHub respondió HTTP ${r.status}`);
+    throw demasiado();
+  }
+  const trozos = [];
+  let bytes = 0;
+  for await (const trozo of r.body ?? []) {
+    bytes += trozo.length;
+    if (bytes > techo) throw demasiado();
+    trozos.push(trozo);
+  }
+  return Buffer.concat(trozos);
 }
 
 async function parseEpubToChapters(epubBuffer) {

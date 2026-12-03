@@ -1,5 +1,6 @@
 const { JSDOM } = require('jsdom');
 const { seriesDe } = require('./ao3-series.js');
+const { quitarComentariosDelDom } = require('./comentarios-dom.js');
 const { categoriaCanonica, FANDOM, PERSONAJE, RELACION, LIBRE, CLASIFICACION, CATEGORIA } = require('../etiquetas.js');
 
 const categoriasDe = (texto) => String(texto || '').split(',').map(s => s.trim()).filter(c => c && !/^no category$/i.test(c))
@@ -125,6 +126,7 @@ function parsearDescarga(html, workId, urlOriginal) {
 
 function parsearPaginaNormal(html, workId) {
   const doc = new JSDOM(html).window.document;
+  quitarComentariosDelDom(doc);
 
   const title = limpio(doc.querySelector('.title.heading') || doc.querySelector('h2.title') || doc.querySelector('h1'));
   const enlaceAutor = doc.querySelector('a[rel="author"]');

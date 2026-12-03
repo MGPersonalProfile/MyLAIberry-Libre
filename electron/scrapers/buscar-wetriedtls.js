@@ -54,9 +54,10 @@ function obrasDeRespuesta(json) {
   });
 }
 
-async function buscar({ consulta, orden, pagina = 1, url } = {}, { pedir = fetch } = {}) {
+async function buscar({ consulta, orden, pagina = 1, url } = {}, { pedir = require('../red-publica.js').pedirPublico } = {}) {
   if (!url && !String(consulta || '').trim()) return [];
   const r = await pedir(url || urlDeBusqueda({ consulta, orden, pagina }), {
+    soloHttps: true,
     signal: AbortSignal.timeout(30000),
     headers: { Accept: 'application/json' }
   });

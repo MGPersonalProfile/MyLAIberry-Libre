@@ -43,7 +43,8 @@ async function traducirTextoConProcedencia(texto, destino, origen = 'auto') {
 
     let respuesta;
     try {
-      respuesta = await fetch(cliente.url(texto, origen, destino), {
+      respuesta = await require('./red-publica.js').pedirPublico(cliente.url(texto, origen, destino), {
+        soloHttps: true,
         headers: cabeceras(),
         signal: AbortSignal.timeout(20000)
       });
@@ -104,7 +105,8 @@ async function detectarIdioma(muestra) {
     const url = 'https://translate.googleapis.com/translate_a/single'
       + `?client=${cliente}&sl=auto&tl=en&dt=t&q=${texto}`;
     try {
-      const r = await fetch(url, {
+      const r = await require('./red-publica.js').pedirPublico(url, {
+        soloHttps: true,
         headers: cabeceras(),
         signal: AbortSignal.timeout(15000)
       });

@@ -2,6 +2,7 @@ const { JSDOM } = require('jsdom');
 const { exigirQueNoSeaUnReto } = require('./navegar.js');
 const navegador = require('./comic-navegador.js');
 const { urlHttp, datosComic, descargadorComic } = require('./comic.js');
+const { quitarComentariosDelDom } = require('./comentarios-dom.js');
 
 const origen = 'https://asurascans.com';
 const fuente = 'asura';
@@ -24,6 +25,7 @@ async function leerPagina(url, esperar, { serie = false } = {}) {
   if (!doc.querySelector(esperar) && !(serie && doc.querySelector('script[type="application/ld+json"]'))) {
     exigirQueNoSeaUnReto(nombre, { titulo: doc.title, texto: doc.body?.textContent, documento: doc, url });
   }
+  quitarComentariosDelDom(doc);
   return doc;
 }
 

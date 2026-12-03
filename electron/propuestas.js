@@ -81,11 +81,20 @@ function arrancarVencimiento() {
 const TOPE_TEXTO = 20000;
 
 async function primerCapitulo({ obra } = {}, { descargar = (carga) => require('./tareas/descargas.js').descargarFanfic(carga) } = {}) {
-  const pedida = String(obra || '').trim().toLowerCase();
-  const obras = (await db.getFanfics()).filter(f => f.origen === 'descubierta');
-  const f = obras.find(o => mismaObra(o.url, obra)) || obras.find(o => String(o.id) === pedida)
-    || obras.find(o => String(o.title || '').trim().toLowerCase() === pedida);
-  if (!f) return { error: 'No está en Descubrimientos. Para leer el primero de un resultado de búsqueda, proponla antes con proponer_obras.' };
+  const { resolverObra } = require('./asistente-app-ejecutar.js');
+  const todas = await db.getFanfics();
+  const obras = todas.filter(f => f.origen === 'descubierta');
+  let f = obras.find(o => mismaObra(o.url, obra));
+  if (!f) {
+    try { f = resolverObra(obra, obras, 'en Descubrimientos'); }
+    catch (e) {
+      if (!/^No hay ninguna obra/.test(e.message)) return { error: e.message };
+      const enBib = (() => { try { return resolverObra(obra, todas.filter(esDeLaBiblioteca)); } catch { return null; } })();
+      return { error: enBib
+        ? `«${enBib.title}» ya está en tu biblioteca, no en Descubrimientos (usa resumen_de_capitulo o buscar_en_la_obra). Para un resultado de búsqueda que no esté en Descubrimientos, proponla antes con proponer_obras.`
+        : 'No está en Descubrimientos. Para leer el primero de un resultado de búsqueda, proponla antes con proponer_obras.' };
+    }
+  }
   let texto = await db.getChapterContent(f.id, 0);
   if (!texto) {
     await descargar({ fanficId: String(f.id), hasta: 1 });

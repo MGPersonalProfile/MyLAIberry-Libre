@@ -18,10 +18,13 @@ function reflejar(items, op, ahora) {
   }
 }
 
+const idOp = p => `${p.aparatoId ?? ''}|${p.operacionId}`;
+const encadenada = (p, op) => p.tras === op.operacionId && (p.trasAparato === undefined || p.trasAparato === op.aparatoId);
+
 function mezclar(guardado, mio, retiradas, resueltos) {
   if (!guardado) return mio;
-  const mias = new Set(mio.pendientes.map(p => p.operacionId));
-  const ajenas = (guardado.pendientes || []).filter(p => !mias.has(p.operacionId) && !retiradas.has(p.operacionId));
+  const mias = new Set(mio.pendientes.map(idOp));
+  const ajenas = (guardado.pendientes || []).filter(p => !mias.has(idOp(p)) && !retiradas.has(idOp(p)));
   const pendientes = [...ajenas, ...mio.pendientes];
   const items = { ...(guardado.items || {}) };
   for (const [id, a] of Object.entries(mio.items)) {
@@ -46,7 +49,7 @@ export function crearSincronizador({ api, almacen, obra, ahora = Date.now, plazo
 
   const quitar = cual => {
     const fuera = estado.pendientes.filter(cual);
-    for (const p of fuera) retiradas.add(p.operacionId);
+    for (const p of fuera) retiradas.add(idOp(p));
     estado.pendientes = estado.pendientes.filter(p => !cual(p));
     return fuera;
   };
@@ -56,10 +59,10 @@ export function crearSincronizador({ api, almacen, obra, ahora = Date.now, plazo
     ? { ...a, conflicto: estado.conflictos[a.id] } : a));
 
   async function confirmar(op, anotacion, revision) {
-    quitar(p => p.operacionId === op.operacionId);
+    quitar(p => idOp(p) === idOp(op));
 
-    for (const p of estado.pendientes) if (p.tras === op.operacionId && Number.isInteger(revision)) {
-      p.revisionBase = revision; delete p.tras;
+    for (const p of estado.pendientes) if (encadenada(p, op) && Number.isInteger(revision)) {
+      p.revisionBase = revision; delete p.tras; delete p.trasAparato;
     }
     if (anotacion) estado.items[anotacion.id] = anotacion;
   }
@@ -69,14 +72,14 @@ export function crearSincronizador({ api, almacen, obra, ahora = Date.now, plazo
     while (estado.pendientes.length) {
       const op = estado.pendientes[0];
       if (estado.conflictos[op.anotacionId]) {
-        (estado.conflictos[op.anotacionId].cadena ||= []).push(...quitar(p => p.operacionId === op.operacionId)); continue;
+        (estado.conflictos[op.anotacionId].cadena ||= []).push(...quitar(p => idOp(p) === idOp(op))); continue;
       }
       let r;
       try { r = await conPlazo(api.operarSubrayado(clave, op), plazo); } catch { break; }
       if (r?.status === 'ok') await confirmar(op, r.anotacion, r.revision);
       else if (r?.status === 'conflict') {
 
-        const cadena = quitar(p => p.anotacionId === op.anotacionId).filter(p => p.operacionId !== op.operacionId);
+        const cadena = quitar(p => p.anotacionId === op.anotacionId).filter(p => idOp(p) !== idOp(op));
         estado.conflictos[op.anotacionId] = { op, actual: r.actual || null, motivo: r.motivo, cadena };
         if (r.actual) estado.items[r.actual.id] = r.actual;
       } else if (r?.status === 'error') {
@@ -109,7 +112,7 @@ export function crearSincronizador({ api, almacen, obra, ahora = Date.now, plazo
     operar: op => enSerie(async () => {
       await cargar();
       const previa = [...estado.pendientes].reverse().find(p => p.anotacionId === op.anotacionId);
-      const nueva = previa ? { ...op, tras: previa.operacionId } : { ...op };
+      const nueva = previa ? { ...op, tras: previa.operacionId, trasAparato: previa.aparatoId } : { ...op };
       reflejar(estado.items, nueva, ahora());
       estado.pendientes.push(nueva);
       await guardar();
@@ -131,19 +134,19 @@ export function crearSincronizador({ api, almacen, obra, ahora = Date.now, plazo
       if (quien === 'mia' && c.actual) {
         const accion = c.actual.eliminado ? 'restaurar' : c.op.accion === 'restaurar' ? 'editar' : c.op.accion;
         const base = { ...c.op, operacionId: `${c.op.operacionId}-r${c.actual.revision}`, revisionBase: c.actual.revision, accion };
-        delete base.tras;
+        delete base.tras; delete base.trasAparato;
         if (accion === 'restaurar' && c.op.accion === 'editar') {
 
           const restaurar = { ...base, operacionId: `${base.operacionId}-a`, accion: 'restaurar', cambios: {} };
-          const editar = { ...base, accion: 'editar', tras: restaurar.operacionId };
+          const editar = { ...base, accion: 'editar', tras: restaurar.operacionId, trasAparato: restaurar.aparatoId };
           estado.pendientes.push(restaurar, editar);
         } else estado.pendientes.push(base);
         reflejar(estado.items, base, ahora());
-        let previa = base.operacionId;
+        let previa = base;
         for (const p of c.cadena || []) {
-          const q = { ...p, operacionId: `${p.operacionId}-r${c.actual.revision}`, tras: previa };
+          const q = { ...p, operacionId: `${p.operacionId}-r${c.actual.revision}`, tras: previa.operacionId, trasAparato: previa.aparatoId };
           delete q.revisionBase;
-          estado.pendientes.push(q); reflejar(estado.items, q, ahora()); previa = q.operacionId;
+          estado.pendientes.push(q); reflejar(estado.items, q, ahora()); previa = q;
         }
       }
       await guardar();

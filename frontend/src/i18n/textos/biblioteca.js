@@ -163,6 +163,10 @@ export const BIBLIOTECA = {
   'card.details_aria':     { es: 'Ver la ficha de {title}', en: 'View details for {title}' },
 
   'library.filter_all':      { es: 'Todas', en: 'All' },
+  'library.filter_type':     { es: 'Tipo de obra', en: 'Work type' },
+  'library.type_text':       { es: 'Texto', en: 'Text' },
+  'library.type_image':      { es: 'Cómics', en: 'Comics' },
+  'library.clear_filters':   { es: 'Quitar filtros', en: 'Clear filters' },
   'library.view_grid':       { es: 'Rejilla', en: 'Grid' },
   'library.view_list':       { es: 'Lista', en: 'List' },
   'library.mine':            { es: 'Mi Biblioteca', en: 'My Library' },

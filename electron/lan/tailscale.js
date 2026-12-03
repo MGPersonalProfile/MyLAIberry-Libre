@@ -40,8 +40,16 @@ async function estadoTailscale({ ejecutar = ejecutarDeVerdad } = {}) {
   }
 }
 
+async function yaPublicado(puerto, ejecutar) {
+  let s;
+  try { s = JSON.parse(await ejecutar(['serve', 'status', '--json'])); } catch { return false; }
+  return Object.entries(s?.Web || {}).some(([sitio, web]) =>
+    /:443$/.test(sitio) && web?.Handlers?.['/']?.Proxy === `http://127.0.0.1:${puerto}`);
+}
+
 async function publicar(puerto, { ejecutar = ejecutarDeVerdad } = {}) {
   if (!Number.isInteger(puerto) || puerto < 1 || puerto > 65535) throw new Error('Puerto no válido.');
+  if (await yaPublicado(puerto, ejecutar)) return;
   await ejecutar(['serve', '--bg', '--https=443', `http://127.0.0.1:${puerto}`]);
 }
 

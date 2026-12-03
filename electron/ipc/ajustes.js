@@ -136,10 +136,16 @@ function registrar() {
 
     let capitulosEnDisco = 0, traducidos = 0, bytes = 0;
     const porPlataforma = {};
+    const porTipo = { texto: 0, imagen: 0 };
+    const { tipoDeObra } = require('../tipo-obra.js');
 
     for (const f of todas) {
       const propia = esDeLaBiblioteca(f);
-      if (propia) porPlataforma[f.source || '—'] = (porPlataforma[f.source || '—'] || 0) + 1;
+      if (propia) {
+        porPlataforma[f.source || '—'] = (porPlataforma[f.source || '—'] || 0) + 1;
+        const tipo = tipoDeObra(f);
+        porTipo[tipo] = (porTipo[tipo] || 0) + 1;
+      }
       const dir = path.join(raiz, String(f.id));
       if (!fs.existsSync(dir)) continue;
       for (const nombre of fs.readdirSync(dir)) {
@@ -167,6 +173,7 @@ function registrar() {
       masLarga: lecturas.masLarga,
 
       porPlataforma,
+      porTipo,
       bytes,
 
       enCola: (await cola.pendientes()).filter(t => t.tipo === 'descargar-capitulos').length

@@ -1,4 +1,5 @@
 import { fijarEquipo, textoDelEquipo, textoSinConexion } from './equipo.js';
+import { esAppNativa } from './plataforma.js';
 
 export function baseDelServidor() {
   const ruta = window.location.pathname;
@@ -167,6 +168,7 @@ export function nombreDeDescarga(cabecera) {
 
 export async function instalarApiWeb() {
   if (window.api) return false;
+  if (esAppNativa()) return (await import('./api-nativa.js')).instalarApiNativa();
   const base = baseDelServidor();
   window.__MYLAIBERRY_BASE__ = base;
 

@@ -19,7 +19,7 @@ async function comprobarCapitulos({ fanficId }) {
 
   const res = await updateChapterList(id, fresh.chapters, {
     title: fresh.title,
-    author: fresh.author,
+    author: require('../webtoon-orden.js').normalizarAutorGuardado(fresh.author, fresh.source, fanfic.url),
     synopsis: fresh.synopsis,
     coverUrl: fresh.coverUrl,
 

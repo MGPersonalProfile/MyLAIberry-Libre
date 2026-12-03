@@ -3,16 +3,48 @@ const fs = require('fs');
 const path = require('path');
 
 const {
-  getFanficById, getGlosario, glosarioParaTraducir, setGlosario, getSettings, setSinopsisTraducida
+  getFanficById, getGlosario, glosarioParaTraducir, setGlosario, getSettings, setSinopsisTraducida, getAssistantState
 } = require('../db.js');
-const { obtenerCapituloTraducido, tieneTraduccion, traducirSinopsis } = require('../translate.js');
+const { obtenerCapituloTraducido, tieneTraduccion, traducirSinopsis, traducirTexto } = require('../translate.js');
+const { reglasDe, traducirConReglas } = require('../asistente-traduccion.js');
 const { limpiarHtml } = require('../limpiar-html.js');
 const traduccion = require('../traduccion-anticipada.js');
 const { avisar } = require('../ventana.js');
 const { dirDeFanfic } = require('../rutas.js');
 const { enLaCarpeta } = require('../barrera-disco.js');
 
+const MAX_FRAGMENTO = 6000;
+
+async function ejecutarTraduccionFragmento(peticion = {}, deps = {}) {
+  try {
+    const texto = String(peticion?.texto || '').trim();
+    if (!texto || texto.length > MAX_FRAGMENTO) {
+      return { status: 'error', message: `Selecciona un texto de 1 a ${MAX_FRAGMENTO} caracteres.` };
+    }
+    const workId = peticion?.workId ? String(peticion.workId) : null;
+    const instruccion = String(peticion?.instruccion || '').trim().slice(0, 300);
+    const ajustes = await (deps.getSettings || getSettings)();
+    const idiomaPedido = /^[a-z]{2,8}$/i.test(String(peticion?.idioma || '').trim()) ? String(peticion.idioma).trim().toLowerCase() : null;
+    const idioma = idiomaPedido || ajustes?.lang || 'es';
+
+    const estado = deps.estado !== undefined ? deps.estado : await getAssistantState().catch(() => null);
+    const guardadas = reglasDe(estado, workId);
+    const reglas = instruccion ? [...guardadas, { text: instruccion }] : guardadas;
+    const glosario = workId ? (await (deps.getGlosario || getGlosario)(workId).catch(() => [])) || [] : [];
+    const fnTraducir = deps.traducir || traducirTexto;
+
+    const salida = await traducirConReglas({
+      texto, reglas, glosario,
+      traducir: (t) => fnTraducir(t, idioma)
+    });
+    return { status: 'ok', ...salida, idioma, instruccion };
+  } catch (err) {
+    return { status: 'error', message: err.message };
+  }
+}
+
 function registrar() {
+  ipcMain.handle('translate-fragment', async (_event, peticion) => ejecutarTraduccionFragmento(peticion));
 
   ipcMain.handle('has-translation', async (event, id, chapterIndex, idioma) => {
     const dir = dirDeFanfic(id);
@@ -147,4 +179,4 @@ function registrar() {
 
 }
 
-module.exports = { registrar };
+module.exports = { registrar, ejecutarTraduccionFragmento };

@@ -138,7 +138,7 @@ async function initDB() {
     console.error('Error creando directorio fanfics:', e);
   }
 
-  await require('./migraciones.js').aplicar({ db, writeDB });
+  await require('./migraciones.js').aplicar({ db, writeDB, writeDBDurable: () => writeDB(6, true), raiz: userDataPath });
 }
 
 async function leer() {
@@ -183,7 +183,7 @@ function detectarOtroEquipo() {
   return reciente ? marca : null;
 }
 
-async function writeDB(intentos = 6) {
+async function writeDB(intentos = 6, durable = false) {
   const otro = detectarOtroEquipo();
   if (otro && !avisadoDeConflicto) {
     avisadoDeConflicto = true;
@@ -196,13 +196,18 @@ async function writeDB(intentos = 6) {
 
   if (db.data) db.data._ultimaEscritura = { equipo: ESTE_EQUIPO, cuando: Date.now() };
 
-  return await escribirConReintentos(intentos);
+  return await escribirConReintentos(intentos, durable);
 }
 
-async function escribirConReintentos(intentos = 6) {
+async function escribirConReintentos(intentos, durable) {
   for (let i = 0; i < intentos; i++) {
     try {
-      await db.write();
+      if (durable) {
+        const { escribirDurable } = require('./escritura-durable.js');
+        escribirDurable(path.join(userDataPath, 'mylaiberry-db.json'), JSON.stringify(db.data, null, 2));
+      } else {
+        await db.write();
+      }
       return;
     } catch (err) {
       const transitorio = err && ['EPERM', 'EBUSY', 'EACCES', 'EEXIST'].includes(err.code);

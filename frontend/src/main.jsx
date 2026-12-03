@@ -6,6 +6,7 @@ import './App.css'
 import App from './App.jsx'
 import { I18nProvider } from './i18n/I18nContext.jsx'
 import SinPuente from './components/movil/SinPuente.jsx'
+import ConectarServidor from './components/movil/ConectarServidor.jsx'
 
 import { instalarApiWeb } from './api-web.js'
 import { instalarViajeEnSegundoPlano } from './viajeEnSegundoPlano.js'
@@ -18,7 +19,7 @@ instalarApiWeb().catch(() => {}).finally(() => {
         <I18nProvider>
           <App />
         </I18nProvider>
-      ) : <SinPuente />}
+      ) : window.__MYLAIBERRY_FALTA_SERVIDOR__ ? <ConectarServidor /> : <SinPuente />}
     </StrictMode>,
   )
 })

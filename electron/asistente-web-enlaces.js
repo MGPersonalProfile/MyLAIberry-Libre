@@ -16,10 +16,11 @@ function indiceDeCapitulos(enlaces, maximo = 150) {
   const DELANTE = /^(\d+(?:\.\d+)?)\s*[.:)\-–]\s+\S/;
   const NUMERO_EN_URL = /\/(?:chapter|chap|ch|cap[ií]tulo|cap|episode|ep)[-_](\d+(?:\.\d+)?)(?:[/?#.-]|$)/i;
   const CAPITULO_EN_URL = /\/(?:chapters?|cap[ií]tulos?|episodes?)\/[^/?#]+/i;
+  const URL_COMENTARIO = /\/(?:comments?|comment-page-\d+|comentarios?|disqus|wp-comments-post\.php)(?:\/|$)|[?&](?:replytocom|comment_id|cpage|unapproved)=|#(?:comments?(?:[-_].*)?|respond|disqus|reply|wpcomm|wpdcom)/i;
   const BOTON = /^(start|continue|begin) reading$|^read (now|first|latest|more)$|^(first|latest|last|next|previous|prev) chapter$|^(empezar|comenzar|seguir) a leer$|^leer$/i;
   const porDireccion = new Map();
   for (const e of enlaces || []) {
-    if (!e || !/^https?:/.test(e.url || '')) continue;
+    if (!e || !/^https?:/.test(e.url || '') || URL_COMENTARIO.test(String(e.url))) continue;
     const texto = String(e.texto || '').replace(/\s+/g, ' ').trim();
     const titulo = BOTON.test(texto) ? '' : texto;
     const direccion = String(e.url).split('#')[0];

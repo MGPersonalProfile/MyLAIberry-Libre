@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('api', {
   hasTranslation: (id, chapterIndex, lang) => ipcRenderer.invoke('has-translation', id, chapterIndex, lang),
   translateChapter: (id, chapterIndex, lang) => ipcRenderer.invoke('translate-chapter', id, chapterIndex, lang),
 
+  translateFragment: (peticion) => ipcRenderer.invoke('translate-fragment', peticion),
+
   buscarEnLaObra: (id, texto, hasta, idioma) => ipcRenderer.invoke('search-in-work', id, texto, hasta, idioma),
 
   revisarCapitulosRepetidos: (id, total) => ipcRenderer.invoke('check-repeated-chapters', id, total),
@@ -98,6 +100,9 @@ contextBridge.exposeInMainWorld('api', {
   discardWork: (id) => ipcRenderer.invoke('discard-work', id),
   deshacerDescarte: (id) => ipcRenderer.invoke('undo-discard', id),
   getDescartesRecientes: () => ipcRenderer.invoke('get-discarded-works'),
+
+  buscarObrasExternas: (pedido) => ipcRenderer.invoke('buscar-obras-externas', pedido),
+  proponerObrasExternas: (entrada) => ipcRenderer.invoke('proponer-obras-externas', entrada),
 
   getBackdrop: (id) => ipcRenderer.invoke('get-backdrop', id),
 

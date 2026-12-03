@@ -24,11 +24,12 @@ const capitulosGuardados = (n) => `${n} ${n === 1 ? 'capítulo guardado' : 'cap�
 const { crearProveedor } = require('../asistente-proveedor.js');
 const { conDisco } = require('../barrera-disco.js');
 const { apartarCapitulos: apartarObra } = require('../reparar-obra.js');
+const { normalizarAutorGuardado, necesitaReleerWebtoon } = require('../webtoon-orden.js');
 
 function camposFrescos(fresh) {
   return {
     title: fresh.title,
-    author: fresh.author,
+    author: normalizarAutorGuardado(fresh.author, fresh.source, fresh.url),
     synopsis: fresh.synopsis,
     coverUrl: fresh.coverUrl,
 
@@ -113,7 +114,7 @@ async function episodiosDeComic(url, opciones) {
 function obraParaGuardar(storyData) {
   return {
     title: storyData.title,
-    author: storyData.author,
+    author: normalizarAutorGuardado(storyData.author, storyData.source, storyData.url),
     synopsis: storyData.synopsis,
     coverUrl: storyData.coverUrl || '',
     totalChapters: storyData.chapters ? storyData.chapters.length : 0,
@@ -124,6 +125,7 @@ function obraParaGuardar(storyData) {
     ...(storyData.urlOrigen ? { urlOrigen: storyData.urlOrigen } : {}),
     ...(storyData.language || storyData.idiomaOriginal ? { idiomaOriginal: storyData.language || storyData.idiomaOriginal } : {}),
     chapterList: storyData.chapters,
+    tipoObra: require('../tipo-obra.js').derivarTipoObra(storyData),
     ...(storyData.esComic || storyData.tipo === 'comic' ? { esComic: true, tipo: 'comic' } : {}),
     ...(Array.isArray(storyData.episodiosElegidos) && storyData.episodiosElegidos.length ? { episodiosElegidos: storyData.episodiosElegidos } : {}),
     ...(storyData.needsChapterSelection === true ? { needsChapterSelection: true } : {}),
@@ -326,7 +328,7 @@ function registrar() {
     if (fanfic.needsChapterSelection) return { status: 'error', message: 'Elige los capítulos en la ficha' };
 
     let lista = fanfic.chapterList;
-    if (!Array.isArray(lista) || lista.length === 0) {
+    if (!Array.isArray(lista) || lista.length === 0 || necesitaReleerWebtoon(fanfic)) {
       const leido = await releerIndice(id);
       if (leido.status !== 'ok') return leido;
       lista = (await getFanficById(id)).chapterList || [];

@@ -1,10 +1,12 @@
 import { useState, useMemo } from 'react';
-import { Compass, X } from 'lucide-react';
+import { Compass, Globe, Library, X } from 'lucide-react';
 import { PAGINA, SUBTITULO_PAGINA, REJILLA } from './pagina';
 import { PageHeader, SectionHeader } from './ui/Layout';
 import { SecondaryButton } from './ui/Buttons';
+import { SegmentedControl } from './ui/Controls';
 import { EmptyState, Tag } from './ui/Feedback';
 import Baldosa from './biblioteca/Baldosa';
+import BuscadorExterno from './explorar/BuscadorExterno';
 import { useI18n } from '../i18n/I18nContext';
 import useEsMovil from '../hooks/useEsMovil';
 import CampoDeBusqueda from './movil/CampoDeBusqueda';
@@ -45,10 +47,12 @@ function Chips({ items, activo, onElegir }) {
   );
 }
 
-export default function Explorar({ library = [], onDetalle, consulta = '', alBuscar, resultados = [] }) {
+export default function Explorar({ library = [], onDetalle, consulta = '', alBuscar, resultados = [], alImportar, alProponer }) {
   const { t } = useI18n();
   const esMovil = useEsMovil();
-  const buscando = esMovil && consulta.trim() !== '';
+  const puedeBuscarFuera = Boolean(window.api?.buscarObrasExternas);
+  const [modo, setModo] = useState('local');
+  const buscando = esMovil && modo === 'local' && consulta.trim() !== '';
   const [fandom, setFandom] = useState(null);
   const [genero, setGenero] = useState(null);
 
@@ -72,10 +76,24 @@ export default function Explorar({ library = [], onDetalle, consulta = '', alBus
   return (
     <main className={PAGINA}>
       <PageHeader
-        title={esMovil ? t('mobile.search') : t('nav.explore')}
-        subtitle={esMovil ? undefined : t('explore.subtitle')}
+        title={esMovil && modo === 'local' ? t('mobile.search') : t('nav.explore')}
+        subtitle={esMovil ? undefined : (modo === 'fuera' ? t('explore.ext.subtitle') : t('explore.subtitle'))}
+        actions={puedeBuscarFuera && (
+          <SegmentedControl
+            value={modo}
+            onChange={setModo}
+            ariaLabel={t('nav.explore')}
+            options={[
+              { id: 'local', icono: Library, etiqueta: t('explore.mode_library') },
+              { id: 'fuera', icono: Globe, etiqueta: t('explore.mode_external') }
+            ]}
+          />
+        )}
         className={esMovil ? '!mb-3' : '!mb-6'}
       />
+      {modo === 'fuera' && puedeBuscarFuera ? (
+        <BuscadorExterno alImportar={alImportar} alProponer={alProponer} />
+      ) : (<>
       {esMovil && <CampoDeBusqueda consulta={consulta} alBuscar={alBuscar} />}
       {buscando ? (
         <>
@@ -120,6 +138,7 @@ export default function Explorar({ library = [], onDetalle, consulta = '', alBus
           <EmptyState icon={Compass} title={t('explore.pick')} />
         </div>
       )}
+      </>)}
       </>)}
     </main>
   );

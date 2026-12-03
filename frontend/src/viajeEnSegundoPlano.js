@@ -1,5 +1,7 @@
+import { esAppNativa } from './plataforma.js';
+
 export function instalarViajeEnSegundoPlano(sw = navigator.serviceWorker, doc = globalThis.document) {
-  if (!window.__MYLAIBERRY_BASE__ || !sw) return;
+  if (esAppNativa() || !window.__MYLAIBERRY_BASE__ || !sw) return;
   const mandar = datos => sw.ready.then(r => r.active?.postMessage(datos)).catch(() => {});
   sw.addEventListener('message', (e) => {
     const { tipo, id, estado } = e.data || {};

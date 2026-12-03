@@ -83,7 +83,11 @@ async function traducirConReglas({ texto, reglas = [], glosario = [], traducir }
   const original = String(texto || '');
   if (!original) throw new Error('Ese pasaje no trae texto.');
 
-  const entradas = [...glosario, ...glosarioDeReglas(reglas)];
+  const porTermino = new Map();
+  for (const e of [...glosario, ...glosarioDeReglas(reglas)]) {
+    if (e?.termino) porTermino.set(String(e.termino).toLowerCase(), e);
+  }
+  const entradas = [...porTermino.values()];
   const { texto: marcado, tabla } = proteger(original, entradas);
   const traducido = restaurar(await traducir(marcado), tabla);
 

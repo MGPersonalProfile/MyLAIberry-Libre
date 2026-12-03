@@ -3,14 +3,13 @@ const { ipcMain } = require('electron');
 const db = require('../db.js');
 const cola = require('../cola.js');
 const { crearAsistente } = require('../asistente.js');
-const { traducirTexto } = require('../translate.js');
 const { scrapeStory } = require('../scrapers/index.js');
 const { avisar } = require('../ventana.js');
 const { crearLatido } = require('../asistente-latido.js');
 const { fichaDeObra } = require('../asistente-obra.js');
 const { esDeLaBiblioteca } = require('../origen.js');
 const { porFuente, fallo, claveDeObra } = require('../asistente-busqueda.js');
-const { reglasDe, leerRegla, glosarioDeReglas, traducirConReglas, COMO_ESCRIBIR_UNA_REGLA } = require('../asistente-traduccion.js');
+const { leerRegla, glosarioDeReglas, COMO_ESCRIBIR_UNA_REGLA } = require('../asistente-traduccion.js');
 const { crearRegistro } = require('../asistente-peticiones.js');
 const peticiones = crearRegistro(avisar);
 
@@ -105,22 +104,18 @@ async function cambiarAjuste({ key, value }) {
 }
 
 async function traducirFragmento(bloque, instruccion, state) {
-  const ajustes = await db.getSettings();
-  const texto = String(bloque?.text || bloque?.texto || '');
+  const texto = String(bloque?.text || bloque?.texto || '').trim();
   if (!texto) throw new Error('Ese pasaje no trae texto.');
 
-  const workId = bloque.workId || String(bloque.ref || '').split(':')[0];
-  const guardadas = state ? reglasDe(await state.read(), workId) : [];
-
-  const reglas = instruccion ? [...guardadas, { text: instruccion }] : guardadas;
-  const glosario = workId ? await db.getGlosario(workId).catch(() => []) : [];
-
-  const salida = await traducirConReglas({
-    texto, reglas, glosario: glosario || [],
-    traducir: (t) => traducirTexto(t, ajustes?.lang || 'es')
-  });
-
-  return { ref: bloque.ref, ...salida, original: salida.original.slice(0, 400), instruccion: instruccion || '' };
+  const workId = bloque.workId || (bloque.ref ? String(bloque.ref).split(':')[0] : null);
+  const estado = state ? await state.read() : undefined;
+  const r = await require('./traduccion.js').ejecutarTraduccionFragmento(
+    { texto, workId, instruccion: instruccion || '' },
+    { estado }
+  );
+  if (r.status !== 'ok') throw new Error(r.message || 'No se pudo traducir el fragmento.');
+  return { ref: bloque.ref || null, original: r.original.slice(0, 400), traducido: r.traducido,
+    aplicadas: r.aplicadas, noAplicables: r.noAplicables, instruccion: r.instruccion };
 }
 
 async function guardarReglaDeTraduccion(regla) {

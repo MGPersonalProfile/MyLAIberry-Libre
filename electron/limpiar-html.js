@@ -9,7 +9,7 @@ const EVENTOS_SIN_COMILLAS = /[\s/]on[a-z]+\s*=\s*[^\s>]+/gi;
 const ESQUEMAS_PELIGROSOS = /(href|src|xlink:href)\s*=\s*(["']?)\s*(javascript|vbscript|data)\s*:[^"'>]*\2/gi;
 
 function limpiarHtml(html) {
-  let salida = incrustadosComoEnlaces(sinPublicidad(String(html || '')))
+  let salida = incrustadosComoEnlaces(sinComentariosHtml(sinPublicidad(String(html || ''))))
     .replace(CON_CONTENIDO, '')
     .replace(SUELTAS, '');
 
@@ -36,7 +36,8 @@ function incrustadosComoEnlaces(html) {
 }
 
 const ANUNCIO = /\b(?:(?:class|id)\s*=\s*["'][^"']*\b(?:adsbygoogle|google-auto-placed|google-anno-skip|goog-rentr\w*|google-aiuf|aswift_\d+)|data-(?:google-vignette|ad-client|ad-slot|google-query-id)\b)/i;
-const APERTURA = /<([a-z][a-z0-9]*)\b([^>]*)>/gi;
+const BLOQUE_COMENTARIO = /\b(?:id\s*=\s*["'](?:comments?(?:[-_](?:section|area|box|list|wrap(?:per)?|container|composer|thread|placeholder|\d+))?|disqus(?:_thread|_recommendations)?|wpcomm|wpdcom|respond|commentform)["']|class\s*=\s*["'][^"']*\b(?:comments?[-_](?:section|area|box|list|wrap(?:per)?|container|respond|thread|body|content)|commentlist|disqus(?:[-_]\w+)?|wpdiscuz(?:[-_]\w+)?|wpdcom|giscus|utterances|fb[-_]comments)\b|data-comments-(?:preview|discussion|frame|add)\b|data-comic-tab\s*=\s*["']comments?["']|component-url\s*=\s*["'][^"']*CommentsSection)/i;
+const APERTURA = /<([a-z][a-z0-9-]*)\b([^>]*)>/gi;
 function cierreDe(html, nombre, desde) {
   const etiqueta = new RegExp(`<(/?)${nombre}\\b[^>]*?(/?)>`, 'gi');
   etiqueta.lastIndex = desde;
@@ -46,12 +47,12 @@ function cierreDe(html, nombre, desde) {
   }
   return desde;
 }
-function sinPublicidad(html) {
-  if (!ANUNCIO.test(html)) return html;
+function quitarBloques(html, patron) {
+  if (!patron.test(html)) return html;
   let salida = '', copiadoHasta = 0;
   APERTURA.lastIndex = 0;
   for (let m; (m = APERTURA.exec(html));) {
-    if (!ANUNCIO.test(m[2])) continue;
+    if (!patron.test(m[2])) continue;
     const fin = cierreDe(html, m[1], APERTURA.lastIndex);
     salida += html.slice(copiadoHasta, m.index);
     copiadoHasta = fin;
@@ -59,5 +60,8 @@ function sinPublicidad(html) {
   }
   return salida + html.slice(copiadoHasta);
 }
+const sinPublicidad = (html) => quitarBloques(String(html || ''), ANUNCIO);
+const sinComentariosHtml = (html) => quitarBloques(String(html || ''), BLOQUE_COMENTARIO);
+const contieneComentariosHtml = (html) => sinComentariosHtml(html) !== String(html || '');
 
-module.exports = { limpiarHtml, incrustadosComoEnlaces, sinPublicidad };
+module.exports = { limpiarHtml, incrustadosComoEnlaces, sinPublicidad, sinComentariosHtml, contieneComentariosHtml };

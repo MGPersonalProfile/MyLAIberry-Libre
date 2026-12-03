@@ -1,8 +1,24 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+
+function claveWebtoon(raw) {
+  try {
+    const parsed = new URL(raw);
+    const titleNo = parsed.searchParams.get('title_no') || parsed.searchParams.get('titleNo');
+    const episodeNo = parsed.searchParams.get('episode_no');
+    if (/^\d+$/.test(titleNo || '') && /^\d+$/.test(episodeNo || '')
+      && require('./scrapers/webtoon.js').esUrlDeWebtoon(parsed.href)) {
+      return `webtoon:${titleNo}:${episodeNo}`;
+    }
+  } catch {  }
+  return null;
+}
 
 function claveDeCapitulo(url) {
   let u = String(url || '');
+  const wt = claveWebtoon(u);
+  if (wt) return wt;
   try { u = decodeURIComponent(u); } catch {  }
   u = u.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
   const ultimo = u.split('/').pop() || '';
@@ -62,6 +78,45 @@ function ficherosDe(dir, indice, todos) {
   return todos.filter(n => re.test(n));
 }
 
+function actualizarHtmlComic(rutaHtml, de, a, escribir = fs.writeFileSync) {
+  if (!fs.existsSync(rutaHtml)) return;
+  const crudo = fs.readFileSync(rutaHtml, 'utf8');
+  if (!/data-tipo=["']comic["']/i.test(crudo)) return;
+  const actualizado = crudo
+    .replace(new RegExp(`(comic[/\\\\])chapter_${de}([/\\\\])`, 'g'), `$1chapter_${a}$2`)
+    .replace(new RegExp(`data-capitulo=(["'])${de}\\1`, 'g'), `data-capitulo=$1${a}$1`);
+  if (actualizado !== crudo) escribir(rutaHtml, actualizado, 'utf8');
+}
+
+function moverCarpetasComic(dir, mapa, huerfanos) {
+  const dirComic = path.join(dir, 'comic');
+  if (!fs.existsSync(dirComic)) return;
+  const provisionales = [];
+  const apartarComic = (origen, etiqueta) => {
+    const fuera = path.join(dir, 'fuera-del-indice', 'comic');
+    fs.mkdirSync(fuera, { recursive: true });
+    fs.renameSync(origen, path.join(fuera, `${Date.now()}_${etiqueta}`));
+  };
+  for (const [de, a] of mapa) {
+    if (de === a) continue;
+    const origen = path.join(dirComic, `chapter_${de}`);
+    if (!fs.existsSync(origen)) continue;
+    const provisional = `realinear_${de}_chapter_${de}`;
+    fs.renameSync(origen, path.join(dirComic, provisional));
+    provisionales.push([provisional, `chapter_${a}`, de, a]);
+  }
+  for (const de of huerfanos) {
+    const origen = path.join(dirComic, `chapter_${de}`);
+    if (fs.existsSync(origen)) apartarComic(origen, `chapter_${de}`);
+  }
+  for (const [provisional, definitivo, de, a] of provisionales) {
+    const destino = path.join(dirComic, definitivo);
+    if (fs.existsSync(destino)) apartarComic(destino, `prev_${definitivo}`);
+    fs.renameSync(path.join(dirComic, provisional), destino);
+    actualizarHtmlComic(path.join(dir, `chapter_${a}.html`), de, a);
+  }
+}
+
 function moverFicheros(dir, { mapa, huerfanos }) {
   let todos;
   try { todos = fs.readdirSync(dir); } catch { return { movidos: 0, apartados: 0 }; }
@@ -84,8 +139,16 @@ function moverFicheros(dir, { mapa, huerfanos }) {
     }
   }
   for (const [provisional, definitivo] of provisionales) {
-    fs.renameSync(path.join(dir, provisional), path.join(dir, definitivo));
+    const destino = path.join(dir, definitivo);
+    if (fs.existsSync(destino)) {
+      const fuera = path.join(dir, 'fuera-del-indice');
+      fs.mkdirSync(fuera, { recursive: true });
+      fs.renameSync(destino, path.join(fuera, `${randomUUID()}_prev_${definitivo}`));
+      apartados++;
+    }
+    fs.renameSync(path.join(dir, provisional), destino);
   }
+  moverCarpetasComic(dir, mapa, huerfanos);
   return { movidos: provisionales.length, apartados };
 }
 
@@ -107,4 +170,4 @@ function remapearDatos(obra, mapa, total) {
   };
 }
 
-module.exports = { claveDeCapitulo, planDeRealineado, moverFicheros, remapearDatos };
+module.exports = { actualizarHtmlComic, claveDeCapitulo, planDeRealineado, moverFicheros, remapearDatos };

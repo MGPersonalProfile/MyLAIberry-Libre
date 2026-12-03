@@ -6,6 +6,8 @@ import { prepararAlmacenamiento } from './espacioViaje';
 import { guardarConElNavegador, permisoDelNavegador } from './fondoViaje';
 import { textoDeViaje } from './textoViaje';
 import { llevarAnotacionesDeViaje } from './anotacionesDeViaje';
+import { esAppNativa } from '../../plataforma';
+import { enviarViajeNativo, useViajeNativoEfecto } from './useViajeNativo';
 import {
   textosConflicto,
   leerConflictoLocal,
@@ -45,7 +47,7 @@ export function AvisoPermisoDescargas({ completo }) {
     permisoDelNavegador().then(p => { if (vivo) setPermiso(p); });
     return () => { vivo = false; };
   }, []);
-  if (completo) return null;
+  if (completo || esAppNativa()) return null;
   if (permiso === 'prompt') {
     return <p className="text-caption text-text-tertiary">Si Chrome pregunta si este sitio puede descargar varios archivos, pulsa «Permitir»: así la copia sigue con el móvil bloqueado.</p>;
   }
@@ -61,8 +63,11 @@ function useViajeObra(obraId, total, disponible, obra) {
   const [libres, setLibres] = useState(null);
   const [necesarios, setNecesarios] = useState(null);
 
+  const nativa = esAppNativa();
+  useViajeNativoEfecto({ activoNativo: disponible && nativa, obraId, setEstado, setActivo, setLibres });
+
   useEffect(() => {
-    if (!disponible) return undefined;
+    if (!disponible || nativa) return undefined;
     let vivo = true;
     let estadoActual = null;
     let reintentoInicial = false;
@@ -100,7 +105,7 @@ function useViajeObra(obraId, total, disponible, obra) {
       navigator.serviceWorker.removeEventListener('message', recibir);
       window.removeEventListener('mylaiberry-conexion', reconectar);
     };
-  }, [obraId, total, disponible, obra]);
+  }, [obraId, total, disponible, obra, nativa]);
 
   return { estado, setEstado, activo, setActivo, libres, setLibres, necesarios };
 }
@@ -109,7 +114,8 @@ export default function GuardarSinConexion({ obra }) {
   const [persistente, setPersistente] = useState(null);
   const [conflicto, setConflicto] = useState(null);
   const total = Math.max(obra.chapterList?.length || 0, obra.totalChapters || 0);
-  const disponible = !!window.__MYLAIBERRY_BASE__ && 'serviceWorker' in navigator && total > 0;
+  const nativa = esAppNativa();
+  const disponible = !!window.__MYLAIBERRY_BASE__ && (nativa || 'serviceWorker' in navigator) && total > 0;
   const { estado, setEstado, activo, setActivo, libres, setLibres, necesarios } = useViajeObra(obra.id, total, disponible, obra);
 
   useEffect(() => {
@@ -139,6 +145,11 @@ export default function GuardarSinConexion({ obra }) {
   if (!disponible) return null;
 
   const enviar = async (tipo) => {
+    if (nativa) {
+      try { await enviarViajeNativo(tipo, { obra, total, setEstado, setActivo }); }
+      catch (err) { setActivo(false); setEstado(prev => ({ ...prev, error: err?.message || 'No se pudo iniciar la descarga.' })); }
+      return;
+    }
     if (tipo === 'viaje-guardar' || tipo === 'viaje-refrescar') {
       const espacio = await prepararAlmacenamiento(navigator.storage, { total, guardados: estado?.guardados || 0, ficha: obra });
       if (espacio.disponibles !== null) setLibres(Math.floor(espacio.disponibles / 1048576));
@@ -187,7 +198,7 @@ export default function GuardarSinConexion({ obra }) {
       <AvisoConflictoIdioma conflicto={conflicto} onConservar={resolverMovil} onUsarPC={resolverPC} />
       {libres !== null && (
         <p className="text-caption text-text-tertiary">
-          {necesarios ? `${necesarios} MB necesarios · ` : ''}{libres} MB disponibles aprox. en este navegador
+          {necesarios ? `${necesarios} MB necesarios · ` : ''}{libres} MB disponibles aprox. en {nativa ? 'el teléfono' : 'este navegador'}
         </p>
       )}
       {persistente === false && <p className="text-caption text-warning">El navegador podría borrar esta copia si necesita espacio.</p>}

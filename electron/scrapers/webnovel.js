@@ -2,6 +2,7 @@ const { ventanaVigilada } = require('./ventana-aislada.js');
 const { cargarPagina } = require('./navegar.js');
 const { completaDelTitulo } = require('../etiquetas.js');
 const { ordenarIndice } = require('./webnovel-indice.js');
+const { bloquesDeComentarios } = require('./comentarios-dom.js');
 
 const ESPERA_SPA = 11000;
 
@@ -96,10 +97,10 @@ const CAPITULO = [
   '  var sel = document.querySelector(".cha-words") ||',
   '            document.querySelector(".cha-content") ||',
   '            document.querySelector(".j_chapter_content");',
-  '  return {',
-  '    html: sel ? sel.innerHTML : "",',
-  '    texto: sel ? sel.textContent : ""',
-  '  };',
+  '  if (!sel) return { html: "", texto: "" };',
+  '  var copia = sel.cloneNode(true);',
+  `  (${bloquesDeComentarios.toString()})(copia).forEach(function (b) { b.remove(); });`,
+  '  return { html: copia.innerHTML, texto: copia.textContent };',
   '})()'
 ].join('\n');
 

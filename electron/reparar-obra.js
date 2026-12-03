@@ -2,19 +2,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { repetidosDeLaCarpeta } = require('./capitulos-repetidos.js');
 const { exigirCapitulo } = require('./capitulo-valido.js');
+const { contieneComentariosHtml } = require('./limpiar-html.js');
 
 function planDeReparacion(dir, n) {
   const r = repetidosDeLaCarpeta(dir, n);
-  const vacios = [], faltan = [];
+  const vacios = [], conComentarios = [], faltan = [];
   for (let i = 0; i < n; i++) {
     let html;
     try { html = fs.readFileSync(path.join(dir, `chapter_${i}.html`), 'utf-8'); } catch { faltan.push(i + 1); continue; }
+    if (contieneComentariosHtml(html)) conComentarios.push(i + 1);
     try { exigirCapitulo(html); } catch (e) { if (e.capituloInvalido) vacios.push(i + 1); }
   }
   const duplicados = r.repetidos.filter(p => p.identicos).map(p => p.capitulos);
-  const aRehacer = [...new Set([...vacios, ...duplicados.flat()])].sort((a, b) => a - b);
+  const aRehacer = [...new Set([...vacios, ...conComentarios, ...duplicados.flat()])].sort((a, b) => a - b);
   return {
-    aRehacer, vacios, duplicados, faltan,
+    aRehacer, vacios, conComentarios, duplicados, faltan,
     soloAviso: { parecidos: r.repetidos.filter(p => !p.identicos), conTramosRepetidos: r.conTramosRepetidos }
   };
 }

@@ -13,6 +13,7 @@ function herramientasDePropuestas(add, services) {
       nivel: { type: 'string', enum: ['ficha', 'primer_capitulo', 'analisis'] },
       presupuesto: {
         type: 'object',
+        required: [],
         properties: {
           maxPeticiones: { type: 'integer', minimum: 0, maximum: 50 },
           maxLlamadasModelo: { type: 'integer', minimum: 0, maximum: 10 }

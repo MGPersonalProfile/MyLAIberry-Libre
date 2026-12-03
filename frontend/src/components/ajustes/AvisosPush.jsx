@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { DestructiveButton, SecondaryButton } from '../ui/Buttons';
 import { Notice } from '../ui/Feedback';
+import { esAppNativa } from '../../plataforma';
 
 const base = () => window.__MYLAIBERRY_BASE__ || window.location.pathname.split('/app/')[0];
 async function pedir(accion, dato) {
@@ -28,7 +29,8 @@ export default function AvisosPush() {
   const [estado, setEstado] = useState('cargando');
   const [error, setError] = useState('');
   const [publicKey, setPublicKey] = useState(null);
-  const disponible = typeof window !== 'undefined' && window.isSecureContext
+  const nativa = esAppNativa();
+  const disponible = !nativa && typeof window !== 'undefined' && window.isSecureContext
     && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const estadoVisible = disponible ? estado : 'incompatible';
 
@@ -71,6 +73,12 @@ export default function AvisosPush() {
       setEstado('inactiva');
     } catch (e) { setError(textoError(e, t)); setEstado('activa'); }
   };
+
+  if (nativa) {
+    return <div className="space-y-2 border-t border-border pt-3">
+      <Notice compact>En la app nativa de Android los avisos de capítulos nuevos usarán notificaciones del sistema en la siguiente fase (sin depender de Chrome).</Notice>
+    </div>;
+  }
 
   return <div className="space-y-2 border-t border-border pt-3">
     <p className="text-footnote text-text-secondary">{t('settings.push_desc')}</p>

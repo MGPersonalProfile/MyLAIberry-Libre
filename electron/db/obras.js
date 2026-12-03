@@ -33,6 +33,8 @@ async function addFanfic(fanfic) {
     fanfic.kudos = fanfic.kudos || 0;
 
     fanfic.origen = fanfic.origen || 'propia';
+    const { tipoDeObra } = require('../tipo-obra.js');
+    fanfic.tipoObra = tipoDeObra(fanfic);
 
     if (!Array.isArray(fanfic.glosario)) {
       const { sembrarDesdeEtiquetas } = require('../glosario.js');
@@ -352,7 +354,7 @@ async function updateChapterList(id, chapters, extraMeta = {}) {
     if (typeof valor !== 'string') return false;
     if (valor === 'Autor desconocido' || valor === 'Obra sin título') return true;
 
-    if (clave === 'author' && /^Traducci[oó]n\s*[—-]/i.test(valor)) return true;
+    if (clave === 'author' && (/^Traducci[oó]n\s*[—-]/i.test(valor) || require('../webtoon-orden.js').autorEstaSucio(valor))) return true;
 
     if (clave === 'synopsis' && /^Read\s+.+\son\s+\S/i.test(valor)) return true;
     return false;

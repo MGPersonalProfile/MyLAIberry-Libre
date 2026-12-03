@@ -2,6 +2,7 @@ const { ventanaVigilada, necesitaSesionDeCuentas } = require('./ventana-aislada.
 const { GENERO, completaDeEtiquetas } = require('../etiquetas.js');
 const universal = require('./universal');
 const { esPaginaDeComic, comprobarObraNoEsComic, cuentaDeComics } = require('./universal-comic.js');
+const { bloquesDeComentarios, esEnlaceDeComentario } = require('./comentarios-dom.js');
 const { cargarPagina, mientrasAvance } = require('./navegar.js');
 const { urlPublica } = require('../red-publica.js');
 const sanitizarPortada = (cruda, base) => urlPublica(cruda, base);
@@ -115,7 +116,10 @@ function finDelTramo(numeros) {
 
 const GUION_FICHA = `
         (() => {
+          const bloquesCom = (${bloquesDeComentarios.toString()})(document);
+          const enCom = (el) => bloquesCom.some(b => b.contains(el));
           const enlaces = [...document.querySelectorAll('a[href]')]
+            .filter(a => !enCom(a))
             .map(a => a.getAttribute('href') || '')
             .filter(h => h.length < 300);
 
@@ -126,6 +130,7 @@ const GUION_FICHA = `
 
           const fila = (() => {
             for (const caja of document.querySelectorAll('div[class*="flex-wrap"]')) {
+              if (enCom(caja)) continue;
               const hijos = [...caja.children];
               const textos = hijos
                 .filter(h => h.children.length === 0)
@@ -146,7 +151,7 @@ const GUION_FICHA = `
 
           const autor = (() => {
             for (const el of document.querySelectorAll('*')) {
-              if (el.children.length) continue;
+              if (el.children.length || enCom(el)) continue;
               if ((el.textContent || '').trim().toLowerCase() !== 'author') continue;
               const valor = (el.nextElementSibling && el.nextElementSibling.textContent || '').trim();
               if (valor && valor.length < 80) return valor;
@@ -179,6 +184,7 @@ async function leerFicha(win, base) {
     let palabra = null;
     const numeros = [];
     for (const href of (info.enlaces || [])) {
+      if (esEnlaceDeComentario(href)) continue;
       const m = CHAPTER_RE.exec(href);
       if (!m) continue;
       if (!palabra) palabra = m[1].toLowerCase();

@@ -8,13 +8,16 @@ const { herramientasDeLaApp, resolverObra } = require('./asistente-app-ejecutar'
 const { herramientasDeEstanterias } = require('./asistente-estanterias');
 const { herramientasDeReglas } = require('./asistente-reglas');
 const { herramientasDeSeguimiento, herramientasDeIniciativa } = require('./asistente-seguimiento');
+const { validar, describirPropiedades } = require('./asistente-validar');
 const str = { type: 'string', minLength: 1, maxLength: 4000 };
 const integer = { type: 'integer', minimum: 0, maximum: 10000 };
 
-function textoDondeToca(args, schema) {
+const CONVERSIONES_PERMITIDAS = Object.freeze({ ajustar_lector: ['value'] });
+function textoDondeToca(args, schema, nombre = '') {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
+  const permitidos = CONVERSIONES_PERMITIDAS[nombre] || [];
   for (const [k, v] of Object.entries(args)) {
-    if (schema.properties?.[k]?.type === 'string' && (typeof v === 'number' || typeof v === 'boolean')) args[k] = String(v);
+    if (permitidos.includes(k) && schema.properties?.[k]?.type === 'string' && (typeof v === 'number' || typeof v === 'boolean')) args[k] = String(v);
   }
   return args;
 }
@@ -28,28 +31,6 @@ async function conLoQueYaTiene(query, services, orden, filtros = {}) {
   suyas = suyas.slice(0, 5);
   const web = await services.search(query, orden, filtros);
   return suyas.length ? [{ fuente: 'Tu biblioteca (ya la tiene)', obras: suyas }, ...web] : web;
-}
-
-function validar(value, schema, nombre = '') {
-  try { validarSin(value, schema); } catch (e) {
-    throw new Error(nombre && !/«/.test(e.message) ? `${e.message.replace(/\.$/, '')} en «${nombre}»${value === '' ? ' (vacío)' : ''}.` : e.message);
-  }
-}
-function validarSin(value, schema) {
-  if (schema.enum && !schema.enum.includes(value)) throw new Error('Opción no válida.');
-  if (schema.type === 'object') {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Se esperaba un objeto.');
-    for (const k of Object.keys(value)) if (!Object.hasOwn(schema.properties, k)) throw new Error('Argumento no permitido: ' + k);
-    for (const k of schema.required) if (!Object.hasOwn(value, k)) throw new Error('Falta argumento: ' + k);
-    for (const [k, v] of Object.entries(value)) validar(v, schema.properties[k], k);
-  } else if (schema.type === 'array') {
-    if (!Array.isArray(value) || value.length > (schema.maxItems || 30)) throw new Error('Lista inválida.');
-    for (const v of value) validar(v, schema.items);
-  } else if (schema.type === 'integer') {
-    if (!Number.isInteger(value) || value < schema.minimum || value > schema.maximum) throw new Error('Número fuera de rango.');
-  } else if (schema.type === 'string') {
-    if (typeof value !== 'string' || value.length < (schema.minLength || 0) || value.length > (schema.maxLength || 4000)) throw new Error('Texto inválido.');
-  } else if (typeof value !== schema.type) throw new Error('Tipo de argumento inválido.');
 }
 
 function herramientasDeLectura(add, { state, services, point, context, desdeElMovil, hilo }) {
@@ -74,19 +55,52 @@ function herramientasDeLectura(add, { state, services, point, context, desdeElMo
   add('anotar', 'Guarda una nota, teoría o hecho que el usuario pida guardar, asociado al punto actual. Es sólo una nota: no cambia la traducción ni nada de la app (para traducir un término de otra forma, regla_traduccion).',
     { text: str, type: { type: 'string', enum: ['note', 'theory', 'fact'] } }, args => state.note({ ...args, point }));
   add('consultar_notas', 'Notas y teorías anteriores al punto actual.', {}, () => state.visible(point));
-  add('traducir_fragmento', 'Traduce el fragmento visible indicado por su referencia; no consulta futuros.',
+  add('traducir_fragmento', 'Traduce un fragmento visible por su referencia (ref) o una frase/párrafo citado directamente por el usuario (texto), aplicando el glosario de la obra, las reglas globales y una instrucción puntual opcional; no consulta futuros.',
 
-    { ref: str, instruction: { type: 'string', minLength: 0, maxLength: 4000 } }, async args => {
-      const block = context.blocks.find(b => b.ref === args.ref);
-      if (!block) throw new Error('Referencia fuera del contenido leído.');
-      return services.translateFragment(block, args.instruction || '', state);
-    }, ['ref']);
+    { ref: str, texto: { type: 'string', minLength: 1, maxLength: 6000 }, instruction: { type: 'string', minLength: 0, maxLength: 4000 } }, async args => {
+      if (args.ref) {
+        const block = context.blocks.find(b => b.ref === args.ref);
+        if (!block) throw new Error('Referencia fuera del contenido leído.');
+        return services.translateFragment(block, args.instruction || '', state);
+      }
+      if (!args.texto || !args.texto.trim()) throw new Error('Indica ref o texto del pasaje a traducir.');
+      return services.translateFragment({ text: args.texto.trim(), workId: point.workId, ref: null }, args.instruction || '', state);
+    }, []);
   herramientasComunes(add, { services, state, hilo, conAjustes: true });
   herramientasDeReglas(add, { state, services, resolverObra, obraFija: point.workId });
 
   herramientasDeLaApp(add, { state, services, obraFija: point.workId, punto: point, desdeElMovil, hilo });
 
-  add('biblioteca', 'Las obras de la biblioteca y por dónde va el usuario en cada una, sin texto. Para preguntas sobre OTRAS obras.', {}, () => services.library());
+  add('biblioteca', 'Las obras de la biblioteca y por dónde va el usuario en cada una, sin texto (incluye tipoObra: texto o imagen, y source). Admite filtro, tipo («texto» o «imagen») y fuente (nombre o dominio). Para preguntas sobre OTRAS obras.',
+    ESQUEMA_BIBLIOTECA, async args => filtrarBiblioteca(await services.library(), args, args.filtro ? await services.obrasCompletas?.() : null), []);
+}
+
+const ESQUEMA_BIBLIOTECA = {
+  filtro: { type: 'string', minLength: 1, maxLength: 200 },
+  tipo: { type: 'string', enum: ['texto', 'imagen'] },
+  fuente: { type: 'string', minLength: 1, maxLength: 120 }
+};
+
+function consultarFuentes({ tipo, idioma } = {}) {
+  const { fuentesDeImportacion } = require('./scrapers/index.js');
+  const { SITIOS } = require('./scrapers/comic-sin-soporte.js');
+  const lang = idioma ? String(idioma).toLowerCase().trim() : '';
+  const todas = fuentesDeImportacion();
+  const fuentes = todas.filter(f =>
+    (!tipo || f.tipoObra === tipo)
+    && (!lang || f.idiomas.some(i => i === lang || (lang === 'es' && i.startsWith('es-'))))
+  );
+  return {
+    ...(tipo ? { tipo } : {}),
+    ...(lang ? { idioma: lang } : {}),
+    resumen: {
+      total: fuentes.length,
+      imagen: fuentes.filter(f => f.tipoObra === 'imagen').length,
+      texto: fuentes.filter(f => f.tipoObra === 'texto').length
+    },
+    fuentes,
+    ...(tipo === 'texto' ? {} : { sinSoporte: SITIOS.map(s => ({ host: s.host, motivo: s.motivo, medida: s.medida })) })
+  };
 }
 
 const ESQUEMA_BUSQUEDA = {
@@ -111,8 +125,11 @@ const ESQUEMA_BUSQUEDA = {
 const CAMPOS_DE_BUSQUEDA = Object.keys(ESQUEMA_BUSQUEDA).filter(c => c !== 'query' && c !== 'orden');
 
 function herramientasDeBiblioteca(add, { state, services, background, explicitText, desdeElMovil, hilo }) {
-  add('biblioteca', 'Lista obras disponibles y su estado (título, autor, totalChapters, capituloActual —el que tiene abierto—, capitulosLeidos —los leídos enteros: para «¿cuántos he leído?», éste—, capitulosPorLeer, capitulosSinDescargar —los que aún no están en disco— y lectura), sin texto de capítulos. Con filtro (un fandom, etiqueta, autor, sitio, parte del título, o cómo va: «a medias», «sin empezar», «al día», «terminada»), sólo las que lo llevan y cuántas son: para «¿cuántas tengo de X?», usa el filtro y da ese número; no las cuentes tú. Dos cosas a la vez van juntas en el filtro: «naruto a medias».',
-    { filtro: { type: 'string', minLength: 1, maxLength: 200 } }, async args => filtrarBiblioteca(await services.library(), args.filtro, args.filtro ? await services.obrasCompletas?.() : null), []);
+  add('biblioteca', 'Lista obras disponibles y su estado (título, autor, source, tipoObra —«texto» para fanfics/novelas o «imagen» para webcómics/manhwas/mangas—, totalChapters, capituloActual —el que tiene abierto—, capitulosLeidos —los leídos enteros: para «¿cuántos he leído?», éste—, capitulosPorLeer, capitulosSinDescargar —los que aún no están en disco— y lectura), sin texto de capítulos. Acepta tipo («texto» o «imagen», fiable aunque el sitio no traiga etiquetas), fuente (nombre del sitio o dominio, p. ej. «Asura Scans», «ZonaTMO», «mangadex.org») y filtro (fandom, etiqueta, autor, sitio, parte del título, o cómo va: «a medias», «sin empezar», «al día», «terminada»). Para «¿cuántas tengo de X?» o «todos mis webcómics/manhwas», usa tipo/fuente/filtro y da ese número; no las cuentes tú. Dos cosas a la vez van juntas en el filtro: «naruto a medias».',
+    ESQUEMA_BIBLIOTECA, async args => filtrarBiblioteca(await services.library(), args, args.filtro ? await services.obrasCompletas?.() : null), []);
+  add('fuentes_de_importacion', 'Lista las fuentes nativas que MyLAIberry soporta para importar obras (de imagen/cómics/manhwas —incluidas en español— y de texto/fanfics/novelas) con sus dominios e idiomas, además de los sitios de cómic medidos que no se soportan. Úsala para saber de qué webs se puede importar o redescargar una obra.',
+    { tipo: { type: 'string', enum: ['texto', 'imagen'] }, idioma: { type: 'string', minLength: 2, maxLength: 10 } },
+    args => consultarFuentes(args), []);
   add('buscar_obras', 'Busca obras en AO3, FanFiction.net, RoyalRoad, Wattpad, Project Gutenberg (clásicos), WeTriedTLs y Webnovel (novelas web traducidas; en Webnovel buena parte es de pago) CON LOS FILTROS DE CADA SITIO: fandom (en FanFiction.net, su sección: Naruto → /anime/Naruto/), orden (popularidad por defecto, recientes = última actualización, publicadas, palabras, relevancia), minPalabras/maxPalabras (más de 40k → minPalabras 40000), minCapitulos, generos y sinGeneros (humor, romance, aventura, drama, angustia, parodia, misterio, terror, fantasia, ciencia_ficcion, sobrenatural, tragedia, familia, amistad, hurt_comfort, accion…), rating (general, adolescente, maduro, explicito), idioma (código de dos letras: en, es), estado (completa / en_curso; completa: true vale igual), pareja (nombres separados por /: Harry Potter/Hermione Granger; AO3 la busca en su campo de relaciones, FanFiction.net con los personajes de la sección, y sólo salen obras cuya pareja publicada coincide), personajes y sinCrossovers. query es opcional si hay fandom, fuente o algún filtro (lo más popular de humor en RoyalRoad: fuente RoyalRoad, generos humor, sin query). fuente: sólo ese sitio. pagina: la siguiente tanda. Devuelve por fuente hasta 8 obras con url, premisa (synopsis), capítulos, palabras, popularidad, si ya está en la biblioteca y sinComprobar (los filtros que esa obra no permitió ver), y por fuente `filtros`: enLaWeb (lo que aplicó el sitio), comprobadoPorLaApp y noVerificable. Al presentar, di qué aplicó el sitio y qué no se pudo verificar: nunca des por aplicado lo que no lo fue.',
     ESQUEMA_BUSQUEDA,
     args => {
@@ -148,7 +165,7 @@ function herramientasDeBiblioteca(add, { state, services, background, explicitTe
   }
   add('preparar_obra', 'Importa una obra por su dirección: una que devolvió buscar_obras o buscar_recomendaciones, o la que dé el usuario (casi cualquier web con capítulos).'
     + ' translate=true sólo si el usuario pide leerla traducida: por defecto no se traduce. La descarga sigue después en segundo plano: el usuario puede seguirla en «Lo que hace por su cuenta».',
-    { url: str, translate: { type: 'boolean' } }, async args => {
+    { url: { ...str, description: 'Dirección http(s) de la obra a importar' }, translate: { type: 'boolean', description: 'true sólo si el usuario pide traducirla' } }, async args => {
       const obra = await services.prepare(args);
 
       await state.update(s => {
@@ -175,8 +192,9 @@ function loApuntado(buzon) {
 
 function herramientasComunes(add, { services, state, hilo, conAjustes }) {
 
-  add('anotar_idea', 'Deja apuntada en el buzón de ideas para la app una petición o mejora para quienes programan la app, cuando el usuario lo pida expresamente o cuando falte una capacidad que ninguna herramienta cubre. NO lo uses cuando una herramienta falle o devuelva una limitación (p. ej. autor o sitio no soportado): los fallos de herramientas ya se apuntan solos en el buzón. No es para preguntas sobre obras. Ni para lo que el usuario quiere que recuerdes de él (su nombre, cómo le hablas): eso es recordar_gusto. Si PREGUNTA por algo que la app no tiene («¿cuál es mi racha?»), contéstale primero que no existe; apuntarlo es aparte, y sólo si quiere esa función.',
-    { texto: str, contexto: { type: 'string', minLength: 0, maxLength: 2000 } },
+  add('anotar_idea', 'Deja apuntada en el buzón de ideas para la app una petición o mejora para quienes programan la app, cuando el usuario lo pida expresamente o cuando falte una capacidad que ninguna herramienta cubre. Pasa siempre el encargo claro en `texto` (obligatorio) y detalles útiles en `contexto` (opcional). NO lo uses cuando una herramienta falle o devuelva una limitación (p. ej. autor o sitio no soportado): los fallos de herramientas ya se apuntan solos en el buzón. No es para preguntas sobre obras. Ni para lo que el usuario quiere que recuerdes de él (su nombre, cómo le hablas): eso es recordar_gusto. Si PREGUNTA por algo que la app no tiene («¿cuál es mi racha?»), contéstale primero que no existe; apuntarlo es aparte, y sólo si quiere esa función.',
+    { texto: { ...str, description: 'Resumen claro del encargo, mejora o fallo que cuenta el usuario para quienes programan la app' },
+      contexto: { type: 'string', minLength: 0, maxLength: 2000, description: 'Detalle opcional que ayude a entender el encargo (obra, pasos o contexto)' } },
     args => anotarSinRepetir(services.buzon(), args), ['texto']);
 
   add('ideas_apuntadas', 'Lo que hay en el buzón de ideas para la app: los encargos y fallos pendientes y los últimos resueltos, con cómo se resolvieron. Para «¿qué ideas tengo apuntadas?», «¿qué pasó con lo que apunté?».', {},
@@ -198,8 +216,8 @@ function herramientasComunes(add, { services, state, hilo, conAjustes }) {
 
 function herramientasDeInvestigacion(add, { state, services }) {
   const { CAMPOS_RECUPERACION, evaluarRecuperacion, formatearResultadoRecuperacion } = require('./recuperar-historias');
-  add('investigar', 'Mantén una búsqueda o caso de historia perdida: repite buscar_obras con query en AO3, FanFiction.net, RoyalRoad, Project Gutenberg, WeTriedTLs y Webnovel cada 24 horas y avisa de obras nuevas; un caso de historia perdida busca además en internet entero (los hilos y foros que la describan), sin gastar llamadas del modelo. Se puede pausar desde Investigaciones. ' + COMO_DAR_UNA_PISTA,
-    { query: str, clues: str, kind: { type: 'string', enum: ['search', 'lost'] },
+  add('investigar', 'Mantén una búsqueda o caso de historia perdida: repite buscar_obras con query (palabras clave cortas, máximo 6 palabras) en AO3, FanFiction.net, RoyalRoad, Project Gutenberg, WeTriedTLs y Webnovel cada 24 horas y avisa de obras nuevas; un caso de historia perdida busca además en internet entero (los hilos y foros que la describan), sin gastar llamadas del modelo. Se puede pausar desde Investigaciones. ' + COMO_DAR_UNA_PISTA,
+    { query: { ...str, description: 'Palabras clave cortas en inglés (máximo 6 palabras)' }, clues: str, kind: { type: 'string', enum: ['search', 'lost'], description: 'search para búsqueda vigilada, lost para historia perdida' },
       pistas: { type: 'array', maxItems: 20, items: { type: 'object', required: ['text', 'certeza'], properties: {
         text: str,
         certeza: { type: 'string', enum: ['segura', 'dudosa'] },
@@ -241,22 +259,40 @@ function herramientasDeInvestigacion(add, { state, services }) {
     }, ['workId', 'condition']);
 }
 
-function filtrarBiblioteca(obras, filtro, crudas = null) {
-  if (!filtro) return { cuantas: obras.length, obras };
-  const buscado = plano(filtro);
+const SINONIMOS_TIPO = {
+  imagen: ['imagen', 'imagenes', 'comic', 'comics', 'webcomic', 'webcomics', 'manhwa', 'manhwas', 'manga', 'mangas', 'vinetas'],
+  texto: ['texto', 'novela', 'novelas', 'fanfic', 'fanfics']
+};
 
+function coincideFuente(obra, fuente) {
+  const buscada = plano(fuente);
+  if (!buscada) return true;
+  const origen = plano(obra.source);
+  if (origen && (origen === buscada || origen.includes(buscada))) return true;
+  let host = '';
+  try { host = new URL(obra.url || '').hostname.replace(/^www\./, '').toLowerCase(); } catch {  }
+  return !!host && (plano(host) === buscada || host === String(fuente).trim().toLowerCase() || plano(host).includes(buscada));
+}
+
+function filtrarBiblioteca(obras, consulta, crudas = null) {
+  const opts = typeof consulta === 'string' ? { filtro: consulta } : (consulta || {});
+  const { filtro, tipo, fuente } = opts;
+  let lista = obras;
+  if (tipo) lista = lista.filter(o => (o.tipoObra || 'texto') === tipo);
+  if (fuente) lista = lista.filter(o => coincideFuente(o, fuente));
+  if (!filtro) return { ...(tipo ? { tipo } : {}), ...(fuente ? { fuente } : {}), cuantas: lista.length, obras: lista };
+  const buscado = plano(filtro);
   const porId = new Map((crudas || []).map(o => [String(o.id), o]));
   const etiquetas = (o) => (porId.get(String(o.id))?.tags || o.tags || []).map(t => (t && typeof t === 'object' ? t.name : t));
-
-  const campos = (o) => [o.title, o.author, o.source, o.lectura, ...etiquetas(o)].map(plano);
-
+  const tipoTokens = (o) => SINONIMOS_TIPO[o.tipoObra || 'texto'] || [];
+  const campos = (o) => [o.title, o.author, o.source, o.lectura, ...tipoTokens(o), ...etiquetas(o)].map(plano);
   const palabras = /\s/.test(String(filtro).trim()) ? buscado.split(' ').filter(p => p.length > 2) : [];
-
   const casa = (o) => campos(o).some(c => c.includes(buscado)) || (palabras.length > 1 && palabras.every(p => campos(o).some(c => c.split(' ').includes(p))));
 
-  const esUnSitio = obras.some(o => plano(o.source) === buscado);
-  const casan = obras.filter(o => (esUnSitio ? plano(o.source) === buscado : casa(o)));
-  return { filtro, cuantas: casan.length, obras: casan };
+  const esUnSitio = lista.some(o => plano(o.source) === buscado);
+  let casan = lista.filter(o => (esUnSitio ? plano(o.source) === buscado : casa(o)));
+  if (!casan.length && !esUnSitio) casan = require('./titulo-con-erratas').buscarCandidatas(filtro, lista);
+  return { filtro, ...(tipo ? { tipo } : {}), ...(fuente ? { fuente } : {}), cuantas: casan.length, obras: casan };
 }
 
 async function obrasDelAutor(obra, services) {
@@ -311,8 +347,9 @@ function crearTools({ state, services, point, context, background = false, expli
   const registry = new Map();
   const registroVetos = require('./asistente-vetos').crearRegistro();
   function add(name, description, properties, run, required = Object.keys(properties)) {
+    const descritas = describirPropiedades(properties, required);
     registry.set(name, { spec: { type: 'function', function: { name, description,
-      parameters: { type: 'object', properties, required, additionalProperties: false } } }, run });
+      parameters: { type: 'object', properties: descritas, required, additionalProperties: false } } }, run });
   }
 
   if (point) herramientasDeLectura(add, { state, services, point, context, desdeElMovil, hilo });
@@ -323,11 +360,12 @@ function crearTools({ state, services, point, context, background = false, expli
 
   return {
     specs: [...registry.values()].map(t => t.spec),
+    esquemaDe: (name) => registry.get(name)?.spec?.function?.parameters || null,
     registroVetos,
     async run(name, args) {
       const tool = registry.get(name);
       if (!tool) throw new Error('Acción no disponible en este contexto.');
-      validar(textoDondeToca(args, tool.spec.function.parameters), tool.spec.function.parameters);
+      validar(textoDondeToca(args, tool.spec.function.parameters, name), tool.spec.function.parameters);
 
       const vetos = require('./asistente-vetos');
       const resultado = await vetos.aplicarVetos(name, await tool.run(args), state, registroVetos);

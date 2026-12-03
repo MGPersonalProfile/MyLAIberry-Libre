@@ -1,17 +1,41 @@
+import { useState } from 'react';
 import { Smartphone } from 'lucide-react';
 
 import { Seccion, Interruptor } from './piezas';
+import { SecondaryButton } from '../ui/Buttons';
 import { Divider } from '../ui/List';
 import { Notice } from '../ui/Feedback';
 import { useI18n } from '../../i18n/I18nContext';
+import { esAppNativa } from '../../plataforma';
+import ConectarServidor from '../movil/ConectarServidor';
 
 export default function SeccionLan({ lan, cambiando, error, alAlternar, alCambiarCodigo, ajustes = {}, alGuardar = () => {}, movil = false }) {
   const { t } = useI18n();
+  const [cambiandoServidor, setCambiandoServidor] = useState(false);
+  const nativa = esAppNativa();
+  if (movil && nativa && cambiandoServidor) {
+    return (
+      <div className="fixed inset-0 z-[500] bg-background overflow-y-auto">
+        <ConectarServidor
+          urlInicial={window.__MYLAIBERRY_SERVIDOR_URL__ || ''}
+          alCancelar={() => setCambiandoServidor(false)}
+        />
+      </div>
+    );
+  }
   if (movil) {
     return (
       <Seccion icono={Smartphone} titulo={t('settings.lan')} descripcion={t('settings.lan_desc')}>
         <div className="max-w-2xl space-y-3">
           <p className="text-callout text-success font-medium">{t('settings.lan_mobile_on')}</p>
+          {nativa && window.__MYLAIBERRY_SERVIDOR_URL__ && (
+            <div className="space-y-2">
+              <p className="font-mono text-callout text-text-primary select-all break-all">{window.__MYLAIBERRY_SERVIDOR_URL__}</p>
+              <SecondaryButton size="sm" onClick={() => setCambiandoServidor(true)}>
+                Cambiar dirección del servidor
+              </SecondaryButton>
+            </div>
+          )}
           {lan.urls?.length > 0 && (
             <ul className="space-y-1.5">
               {lan.urls.map(u => <li key={u} className="font-mono text-callout text-text-primary select-all break-all">{u}</li>)}

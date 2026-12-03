@@ -14,6 +14,7 @@ const { conTope, topeDe, TOPE_HERRAMIENTA } = require('./asistente-tope');
 const { completarCitas, seArrepiente } = require('./asistente-comprobado');
 const { avisoAntesDeResponder, cambioAlgo, sinDisculpa } = require('./asistente-redes');
 const { anotarAvance, resumenLimite } = require('./asistente-limite');
+const { parsearArgumentos, registrarFallosDeArgumentos, contextoSeguro, operacionDe } = require('./asistente-validar');
 const MAX_RONDAS = 24;
 
 async function conSuObra(memoria, services) {
@@ -46,7 +47,7 @@ function crearAsistente({ db, services, provider = crearProveedor(), topeHerrami
     return { ...ctx, ...(obra?.title ? { titulo: obra.title } : {}), ...(total ? { total } : {}), ...(guardado ? { guardado } : {}) };
   }
 
-  async function correrHerramientas({ calls, toolset, controller, messages, actions, vistas, pendientes, retiradas, capturas = [], avance }) {
+  async function correrHerramientas({ calls, toolset, controller, messages, actions, vistas, pendientes, retiradas, capturas = [], avance, fallosArgs = [] }) {
 
     for (const call of calls.slice(8)) {
       messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify({ error: 'No hecha: como mucho 8 herramientas a la vez. Dile al usuario cuáles quedaron sin hacer, o sigue en la ronda siguiente.' }) });
@@ -55,21 +56,28 @@ function crearAsistente({ db, services, provider = crearProveedor(), topeHerrami
       if (controller.signal.aborted) throw new Error('Petición cancelada.');
       let result;
 
-      try { result = await conTope(toolset.run(call.function.name, JSON.parse(call.function.arguments)), call.function.name, controller.signal, topeDe(call.function.name, topeHerramienta)); }
-      catch (e) {
+      try {
+        const args = parsearArgumentos(call.function.arguments, call.function.name, toolset.esquemaDe?.(call.function.name));
+        result = await conTope(toolset.run(call.function.name, args), call.function.name, controller.signal, topeDe(call.function.name, topeHerramienta));
+      } catch (e) {
         if (controller.signal.aborted) throw new Error('Petición cancelada.');
 
-        result = e.delUsuario ? { error: e.message, aviso: `No se ha hecho: ${e.message} Díselo así al usuario.` } : {
-          error: e.message,
-          aviso: `La herramienta falló con: «${e.message}». Comunica este fallo al usuario con claridad tal como vino. Ya está anotado automáticamente en el buzón; NO uses anotar_idea.`
-        };
+        if (e.argumentos) {
+          fallosArgs.push({ name: call.function.name, message: e.message, orden: actions.length, operacion: operacionDe(call.function.arguments), contexto: contextoSeguro(call.function.arguments, toolset.esquemaDe?.(call.function.name)) });
+          result = { error: e.message, aviso: `Argumentos inválidos en ${call.function.name}: ${e.message} Corrige los argumentos y reintenta la llamada ahora; NO uses anotar_idea por esto.` };
+        } else {
+          result = e.delUsuario ? { error: e.message, aviso: `No se ha hecho: ${e.message} Díselo así al usuario.` } : {
+            error: e.message,
+            aviso: `La herramienta falló con: «${e.message}». Comunica este fallo al usuario con claridad tal como vino. Ya está anotado automáticamente en el buzón; NO uses anotar_idea.`
+          };
 
-        try {
-          if (!e.delUsuario) services.buzon?.().anotar({ tipo: 'fallo', texto: `${call.function.name}: ${e.message}`, contexto: String(call.function.arguments).slice(0, 1500) });
-        } catch {  }
+          try {
+            if (!e.delUsuario) services.buzon?.().anotar({ tipo: 'fallo', texto: `${call.function.name}: ${e.message}`, contexto: contextoSeguro(call.function.arguments, toolset.esquemaDe?.(call.function.name)) });
+          } catch {  }
+        }
       }
 
-      actions.push({ name: call.function.name, ok: !result?.error, args: String(call.function.arguments || '{}').slice(0, 300) });
+      actions.push(Object.defineProperty({ name: call.function.name, ok: !result?.error, args: typeof call.function.arguments === 'string' ? call.function.arguments.slice(0, 300) : '{}' }, 'operacion', { value: operacionDe(call.function.arguments) }));
       anotarAvance(avance, call.function.name, result, call.function.arguments);
       vistas.push(...obrasDe(call.function.name, result));
 
@@ -87,6 +95,7 @@ function crearAsistente({ db, services, provider = crearProveedor(), topeHerrami
     const capturas = [];
     const pendientes = [];
     const retiradas = [];
+    const fallosArgs = [];
     const avance = { importadas: [], fichas: [], limiteWeb: null };
     const corregidas = new Set();
     const usoTurno = { prompt_tokens: 0, completion_tokens: 0 };
@@ -111,6 +120,7 @@ function crearAsistente({ db, services, provider = crearProveedor(), topeHerrami
         ...(actions.some(a => /fanfics|ficha_web|pistas_web/.test(a.name))
           ? { costeEstimado: require('./asistente-coste').estimar(modelo, usoTurno) } : {})
       };
+      registrarFallosDeArgumentos(fallosArgs, actions, services.buzon);
       await state.update(next => { next.threads.find(t => t.id === thread.id).messages.push(answer); });
       return { threadId: thread.id, answer };
     };
@@ -155,7 +165,7 @@ function crearAsistente({ db, services, provider = crearProveedor(), topeHerrami
       if (!calls.length) return responder(contenido);
 
       messages.push({ role: 'assistant', content: message.content || null, tool_calls: calls });
-      await correrHerramientas({ calls, toolset, controller, messages, actions, vistas, pendientes, retiradas, capturas, avance });
+      await correrHerramientas({ calls, toolset, controller, messages, actions, vistas, pendientes, retiradas, capturas, avance, fallosArgs });
     }
 
     return responder(resumenLimite(`${maxRondas} vueltas`, { acciones: actions, vistas, pendientes, avance }), true);

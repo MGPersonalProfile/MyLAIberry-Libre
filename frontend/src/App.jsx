@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import BarraSuperior from './components/BarraSuperior';
 import AvisoDeConflicto from './components/AvisoDeConflicto';
 import AvisoDeVersion from './components/AvisoDeVersion';
@@ -11,9 +12,23 @@ import AvisoSinConexion from './components/movil/AvisoSinConexion';
 import AvisoBreve from './components/AvisoBreve';
 import useAvisoAsistente from './hooks/useAvisoAsistente';
 
+function useBotonAtras({ lector, importador, ficha, nav, bib }) {
+  useEffect(() => {
+    const alAtras = () => {
+      if (lector.abierto) { lector.cerrar(); bib.fetchLibrary(); window.__MYLAIBERRY_ATRAS_CONSUMIDO__ = true; return; }
+      if (importador.abierto) { importador.cerrar(); window.__MYLAIBERRY_ATRAS_CONSUMIDO__ = true; return; }
+      if (ficha.obra) { ficha.setObra(null); window.__MYLAIBERRY_ATRAS_CONSUMIDO__ = true; return; }
+      if (nav.vista !== 'inicio') { nav.irA('inicio'); window.__MYLAIBERRY_ATRAS_CONSUMIDO__ = true; }
+    };
+    window.addEventListener('mylaiberry-atras', alAtras);
+    return () => window.removeEventListener('mylaiberry-atras', alAtras);
+  }, [lector, importador, ficha, nav, bib]);
+}
+
 function App() {
   const app = useEstadoDeApp();
   const { nav, bib, lector, importador, idioma } = app;
+  useBotonAtras(app);
 
   const esMovil = useEsMovil(); const tapado = lector.abierto || importador.abierto;
   const avisoAsistente = useAvisoAsistente();
@@ -34,12 +49,7 @@ function App() {
 
       <div className={`transition-opacity duration-150 ${tapado ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
         {esMovil ? (
-          <CabeceraMovil
-            scrolled={nav.scrolled}
-            vista={nav.vista}
-            alIrA={nav.irA}
-            alImportar={importador.abrir}
-          />
+          <CabeceraMovil scrolled={nav.scrolled} vista={nav.vista} alIrA={nav.irA} alImportar={importador.abrir} />
         ) : (<>
 
         <div className="h-8 w-full drag-region fixed top-0 z-[100]" style={{ WebkitAppRegion: 'drag' }} />

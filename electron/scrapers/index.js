@@ -10,16 +10,48 @@ const webtoon = require('./webtoon');
 const flame = require('./flame');
 const mangadex = require('./mangadex');
 const asura = require('./asura');
+const zonatmo = require('./zonatmo');
+const lectormanga = require('./lectormanga');
+const olympus = require('./olympus');
 const sinSoporte = require('./comic-sin-soporte');
 
 const fuentesComic = [
   { reconoce: webtoon.esUrlDeWebtoon, scraper: webtoon, name: 'Webtoon', tier: 1, esComic: true },
   { reconoce: flame.esUrlDeFlame, scraper: flame, name: 'Flame Comics', tier: 1, esComic: true },
   { reconoce: mangadex.esUrlDeMangaDex, scraper: mangadex, name: 'MangaDex', tier: 1, esComic: true },
-  { reconoce: asura.esUrlDeAsura, scraper: asura, name: 'Asura Scans', tier: 1, esComic: true }
+  { reconoce: asura.esUrlDeAsura, scraper: asura, name: 'Asura Scans', tier: 1, esComic: true },
+  { reconoce: zonatmo.esUrlDeZonaTmo, scraper: zonatmo, name: 'ZonaTMO', tier: 1, esComic: true },
+  { reconoce: lectormanga.esUrlDeLectorManga, scraper: lectormanga, name: 'LectorManga', tier: 1, esComic: true },
+  { reconoce: olympus.esUrlDeOlympus, scraper: olympus, name: 'Olympus Scanlation', tier: 1, esComic: true }
 ];
 const fuenteDeComic = url => fuentesComic.find(fuente => fuente.reconoce(url));
 const esUrlDeComic = url => !!fuenteDeComic(url);
+
+const META_FUENTES = {
+  Webtoon: { idiomas: ['es', 'en'], dominios: ['webtoons.com'] },
+  'Flame Comics': { idiomas: ['en'], dominios: ['flamecomics.xyz', 'flamecomics.com'] },
+  MangaDex: { idiomas: ['es', 'es-la', 'en'], dominios: ['mangadex.org'] },
+  'Asura Scans': { idiomas: ['en'], dominios: ['asurascans.com'] },
+  ZonaTMO: { idiomas: ['es'], dominios: ['zonatmo.org'] },
+  LectorManga: { idiomas: ['es'], dominios: ['lector-mangas.lat', 'lectormangaa.com'] },
+  'Olympus Scanlation': { idiomas: ['es'], dominios: ['olympusxyz.com', 'olympusbiblioteca.com'] },
+  RoyalRoad: { idiomas: ['en'], dominios: ['royalroad.com'] },
+  'Archive of Our Own': { idiomas: ['en', 'es'], dominios: ['archiveofourown.org'] },
+  'FanFiction.net': { idiomas: ['en', 'es'], dominios: ['fanfiction.net'] },
+  'We Tried TLS': { idiomas: ['en'], dominios: ['wetriedtls.com'] },
+  Webnovel: { idiomas: ['en', 'es'], dominios: ['webnovel.com'] },
+  'Project Gutenberg': { idiomas: ['en', 'es'], dominios: ['gutenberg.org'] },
+  'SpaceBattles (FicHub)': { idiomas: ['en'], dominios: ['spacebattles.com'] },
+  'SufficientVelocity (FicHub)': { idiomas: ['en'], dominios: ['sufficientvelocity.com'] },
+  'QuestionableQuesting (FicHub)': { idiomas: ['en'], dominios: ['questionablequesting.com'] },
+  'FictionPress (FicHub)': { idiomas: ['en'], dominios: ['fictionpress.com'] },
+  'AdultFanfiction (FicHub)': { idiomas: ['en'], dominios: ['adultfanfiction.org'] }
+};
+
+function nombresDeFuentesComic() {
+  const nombres = fuentesComic.map(f => f.name);
+  return nombres.length > 1 ? `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}` : nombres[0] || '';
+}
 
 const SITE_MATCHERS = [
   ...fuentesComic,
@@ -41,6 +73,21 @@ const SITE_MATCHERS = [
   { pattern: /fictionpress\.com/i,       scraper: fichub,      name: 'FictionPress (FicHub)',   tier: 2 },
   { pattern: /adultfanfiction\.org/i,    scraper: fichub,      name: 'AdultFanfiction (FicHub)', tier: 2 },
 ];
+
+function fuentesDeImportacion() {
+  return SITE_MATCHERS
+    .filter(m => m.scraper !== sinSoporte)
+    .map(m => {
+      const meta = META_FUENTES[m.name] || {};
+      return {
+        nombre: m.name,
+        tipoObra: m.esComic ? 'imagen' : 'texto',
+        tier: m.tier,
+        idiomas: meta.idiomas || [],
+        dominios: meta.dominios || []
+      };
+    });
+}
 
 function detectScraper(url) {
   for (const matcher of SITE_MATCHERS) {
@@ -109,6 +156,8 @@ module.exports = {
   detectScraper,
   esUrlDeComic,
   fuenteDeComic,
+  nombresDeFuentesComic,
+  fuentesDeImportacion,
   scrapeStory,
   opcionesDeRelectura,
   leerAutor,

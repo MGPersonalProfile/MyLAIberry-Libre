@@ -2,14 +2,18 @@ const { mismaObra } = require('./misma-obra');
 const { explicarDescubrimiento } = require('./descubrimientos-explicacion');
 
 async function buscarCandidata(ref, db, recientes) {
-  const pedida = String(ref || '').trim().toLowerCase();
-  const enDb = (await db.getFanfics().catch(() => []))
-    .find(f => String(f.id) === pedida || mismaObra(f.url, ref) || String(f.title || '').trim().toLowerCase() === pedida);
-  if (enDb) return { candidata: enDb, deDb: true };
-
+  const todas = await db.getFanfics().catch(() => []);
+  const porUrl = todas.find(f => mismaObra(f.url, ref));
+  if (porUrl) return { candidata: porUrl, deDb: true };
   const vista = recientes.obtener(ref);
   if (vista?.obra) return { candidata: { ...vista.obra, fuente: vista.fuente, filtros: vista.filtros }, deDb: false };
-
+  const { resolverObra } = require('./asistente-app-ejecutar.js');
+  const descubiertas = todas.filter(f => f.origen === 'descubierta');
+  for (const grupo of [descubiertas, todas.filter(f => f.origen !== 'descartada')]) {
+    if (!grupo.length) continue;
+    try { return { candidata: resolverObra(ref, grupo, 'en Descubrimientos'), deDb: true }; }
+    catch (e) { if (!/^No hay ninguna obra/.test(e.message)) return { error: e.message }; }
+  }
   return { error: 'No sale en ninguna búsqueda ni en Descubrimientos: búscala primero con buscar_obras.' };
 }
 

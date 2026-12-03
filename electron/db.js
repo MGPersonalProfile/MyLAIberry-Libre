@@ -50,7 +50,7 @@ module.exports = {
   restaurarCopia: async (archivo) => {
     const r = await require('./db/copias.js').restaurarCopia(nucleo.raizActual(), archivo);
 
-    if (await nucleo.releerSiAbierta()) await require('./db/migraciones.js').aplicar({ db: nucleo.instancia(), writeDB: nucleo.writeDB });
+    if (await nucleo.releerSiAbierta()) await require('./db/migraciones.js').aplicar({ db: nucleo.instancia(), writeDB: nucleo.writeDB, raiz: nucleo.raizActual() });
     return r;
   }
 };
